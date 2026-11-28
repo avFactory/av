@@ -432,6 +432,29 @@ r.post('/:id/cancel', requirePerm('orders.manage'), async (req, res) => {
 });
 
 /**
+ * إضافة منتج على طلب قائم (بعد إنشائه): يصبح بنداً جديداً بنفس رقم الطلب ونفس العميل والفرع والموعد.
+ * الطلب المكوّن من منتج واحد يتحول لطلب متعدد المنتجات. يبدأ إنتاج البند إن كان الطلب قيد التصنيع.
+ */
+r.post('/:id/add-item', requirePerm('orders.manage'), async (req, res) => {
+  res.json(await tx(async (db) => {
+    const o = await prod.lockOrder(db, int(req.params.id));
+    if (['delivered', 'cancelled', 'rejected'].includes(o.status)) throw conflict('الطلب مغلق — لا يمكن إضافة منتج');
+    const ref = o.cart_ref || o.order_no;
+    if (!o.cart_ref) await db.query('update orders set cart_ref=$2 where id=$1', [o.id, ref]);
+    const orderNo = await nextItemNo(db, ref, 2);
+    const running = (await db.query("select 1 from orders where (cart_ref=$1 or id=$2) and status in ('in_production','ready','on_hold') limit 1", [ref, o.id])).rowCount > 0;
+    const b = req.body || {};
+    const n = await createStaffOrder(db, req, {
+      ...b, customer_id: o.customer_id, branch_id: o.branch_id, due_date: o.due_date, design_approval_required: o.design_approval_required, start: running,
+    }, { cartRef: ref, orderNo });
+    if (!running) await db.query('update orders set status=$2 where id=$1', [n.id, o.status === 'quoted' || o.status === 'pending_review' ? o.status : 'approved']);
+    await prod.logStage(db, o.id, null, 'note', req.user.id, `أُضيف منتج للطلب: ${n.order_no} (${n.product_type || n.title} × ${n.quantity})`, true);
+    await audit(db, req, 'order.add_item', 'order', n.id, { cart_ref: ref, order_no: n.order_no });
+    return { id: n.id, order_no: n.order_no, cart_ref: ref };
+  }));
+});
+
+/**
  * حذف منتج من طلب متعدد المنتجات: يُلغى البند (يبقى في السجل) ويختفي من الطلب.
  * ذهبه ينتقل لبقية الطلب (البند القائد الجديد) إن كان بنفس العيار، وإلا يعود للخزنة. لا حذف والطلب لدى عامل.
  */

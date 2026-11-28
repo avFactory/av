@@ -8,6 +8,7 @@ import { TransferModal } from '../../components/TransferTools.jsx';
 import { fmtW, fmtDT, fmtDate, fmtMoney, fmtPct, STATUS, CUSTODY_STATUS, SETTLEMENT_STATUS, DESIGN_STATUS, METHODS, COLORS, LOCS, stoneItems } from '../../format.js';
 import { Btn, Card, Field, Input, Kv, LinkBtn, Loader, Modal, Page, Select, StatusBadge, Table, Tabs, Textarea, WeightInput, useAction, useFetch, Badge, ErrorBox, ReasonModal, showAlert, askConfirm, useToast, FileLink } from '../../ui.jsx';
 import PartialReturnModal from '../../components/PartialReturn.jsx';
+import AddOrderItem from '../../components/AddOrderItem.jsx';
 import { PriorityBadge, PriorityChips } from '../../components/Priority.jsx';
 
 /** رابط تتبع عام للطلب (عرض فقط بدون تسجيل دخول): نسخ أو إرسال واتساب */
@@ -100,8 +101,10 @@ export default function OrderDetail() {
         {['pending_review', 'approved'].includes(o.status) && can('orders.manage') && <Btn onClick={() => act('start', {}, 'تم تحويل الطلب لأمر إنتاج')} loading={busy}>بدء الإنتاج</Btn>}
         {['pending_review', 'approved'].includes(o.status) && o.product_id && can('orders.manage') && <Btn kind="ghost" onClick={() => act('from-stock', {}, 'تمت التلبية من المخزون الجاهز')}>تلبية من المخزون الجاهز</Btn>}
         {['pending_review', 'quoted', 'approved'].includes(o.status) && can('orders.manage') && <Btn kind="ghost" onClick={() => setModal('reject')}>رفض</Btn>}
+        {!['delivered', 'cancelled', 'rejected'].includes(o.status) && can('orders.manage') && <Btn kind="ghost" onClick={() => setModal('add-item')}>+ إضافة منتج</Btn>}
         {!['delivered', 'cancelled', 'rejected'].includes(o.status) && can('orders.manage') && <Btn kind="ghost" onClick={() => setModal('cancel')}>إلغاء</Btn>}
       </>}>
+      {modal === 'add-item' && <AddOrderItem o={o} onClose={() => setModal(null)} onDone={() => reload()} />}
       {(siblings.length > 1 || (['pending_review', 'quoted'].includes(o.status) && o.quantity > 1 && can('orders.manage'))) && (
         <OrderItems o={o} siblings={siblings} canManage={can('orders.manage')} busy={busy} routes={lookups?.routes || []} reload={reload} run={run}
           onShortage={can('custody.receive', 'orders.advance') ? setShort : null}

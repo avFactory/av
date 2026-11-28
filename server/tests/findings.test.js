@@ -1222,3 +1222,23 @@ test('حذف منتج من طلب متعدد المنتجات: يختفي من �
   assert.equal((await call('POST', `/orders/${b.id}/remove-item`, { reason: 'x' })).status, 409);
   assert.equal(await bal('order', b.id, mat), 6, 'الذهب كاملاً على الباقي');
 });
+
+test('إضافة منتج على طلب قائم: الطلب الواحد يصبح متعدد المنتجات بنفس الرقم والعميل، ويبدأ إنتاجه إن كان الطلب قيد التصنيع', async () => {
+  const cust = (await call('POST', '/admin/customers', { shop_name: 'محل الإضافة' })).data.id;
+  const o = (await call('POST', '/orders', { title: 'خاتم', product_type: 'خاتم', karat: 21, quantity: 1, customer_id: cust, due_date: '2026-12-20' })).data;
+  assert.equal((await pool.query('select status from orders where id=$1', [o.id])).rows[0].status, 'in_production');
+  const r = await call('POST', `/orders/${o.id}/add-item`, { title: 'سوار مضاف', product_type: 'سوار', karat: 18, quantity: 2 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.cart_ref, o.order_no);
+  assert.equal(r.data.order_no, `${o.order_no}-2`);
+  const n = (await pool.query('select customer_id, cart_ref, status, quantity, due_date::text d from orders where id=$1', [r.data.id])).rows[0];
+  assert.deepEqual([n.customer_id, n.cart_ref, n.status, n.quantity, n.d], [cust, o.order_no, 'in_production', 2, '2026-12-20']);
+  const d = (await call('GET', `/orders/${o.id}`)).data;
+  assert.equal(d.siblings.length, 2, 'الطلب صار منتجين');
+  // إضافة ثالث برقم تالٍ
+  const r2 = await call('POST', `/orders/${r.data.id}/add-item`, { title: 'حلق', product_type: 'حلق', karat: 21 });
+  assert.equal(r2.data.order_no, `${o.order_no}-3`);
+  // الطلب المغلق لا يُضاف عليه
+  await call('POST', `/orders/${r2.data.id}/cancel`, { reason: 'x' });
+  assert.equal((await call('POST', `/orders/${r2.data.id}/add-item`, { title: 'x', karat: 21 })).status, 409);
+});
