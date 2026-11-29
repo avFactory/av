@@ -1188,3 +1188,16 @@ td b.child-no, .row-group td b { white-space: nowrap; }
 .zc-total { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 16px 20px; border-top: 3px double var(--bs-body-color); font-size: 1.25rem; font-weight: 700; }
 .zc-total b { font-size: 1.6rem; }
 @media print { .zc-table input { border: 0; padding: 0; } }
+
+/* شاشة الطلبات: كل الأعمدة حتى موعد التسليم ظاهرة بدون شريط سحب أفقي */
+.orders-list .table > :not(caption) > * > * { padding: 8px 6px; }
+.orders-list .table th { white-space: nowrap; font-size: .8rem; }
+.orders-list .order-thumb { width: 40px; height: 40px; }
+.orders-list .one-line { max-width: 170px; }
+.orders-list .one-line.md { max-width: 130px; }
+.orders-list .one-line.sm { max-width: 95px; }
+@media (max-width: 1400px) {
+  .orders-list .one-line { max-width: 130px; }
+  .orders-list .one-line.md { max-width: 100px; }
+  .orders-list .one-line.sm { max-width: 80px; }
+}

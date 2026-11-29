@@ -71,7 +71,7 @@ export default function Orders() {
         <label className="check"><input type="checkbox" checked={!!f.late} onChange={(e) => set('late', e.target.checked ? '1' : '')} /> المتأخرة فقط</label>
       </div>
       {!data ? <Loader /> : (
-        <div className="card"><Table rows={rows} onRow={(o) => (o.group ? setOpen((x) => ({ ...x, [o.ref]: !x[o.ref] })) : nav(`/orders/${o.id}`))}
+        <div className="card orders-list"><Table rows={rows} onRow={(o) => (o.group ? setOpen((x) => ({ ...x, [o.ref]: !x[o.ref] })) : nav(`/orders/${o.id}`))}
           rowClass={(o) => (o.group ? `row-group ${o.open ? 'open' : ''}` : `${o.child ? 'row-child' : ''} ${o.late ? 'row-warn' : ''}`)} columns={[
           ['', G((o) => <input type="checkbox" checked={sel.includes(o.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => setSel((s) => (e.target.checked ? [...s, o.id] : s.filter((x) => x !== o.id)))} />,
             (g) => { const ids = g.items.map((o) => o.id); const all = ids.every((i) => sel.includes(i)); return <input type="checkbox" checked={all} onClick={(e) => e.stopPropagation()} onChange={(e) => setSel((s) => (e.target.checked ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))))} />; })],
@@ -84,7 +84,6 @@ export default function Orders() {
           ['الوصف', G((o) => <span className="one-line" title={o.title}>{o.title}</span>, (g) => { const t = g.items.map((o) => `${o.title} ×${o.quantity}`).join('، '); return <span className="one-line small" title={t}>{t}</span>; })],
           ['العميل', G((o) => (o.shop_name ? <span className="one-line md" title={`${o.shop_name}${o.branch_name ? ` — ${o.branch_name}` : ''}`}>{o.shop_name}{o.branch_name && <span className="small text-body-secondary"> · {o.branch_name}</span>}</span> : <span className="muted">داخلي</span>),
             (g) => (g.items[0].shop_name ? <span className="one-line md" title={`${g.items[0].shop_name}${g.items[0].branch_name ? ` — ${g.items[0].branch_name}` : ''}`}>{g.items[0].shop_name}{g.items[0].branch_name && <span className="small text-body-secondary"> · {g.items[0].branch_name}</span>}</span> : <span className="muted">داخلي</span>))],
-          ['المادة', G((o) => <span className="one-line sm" title={o.material_name}>{o.material_name}</span>, (g) => { const t = [...new Set(g.items.map((o) => o.material_name))].join('، '); return <span className="one-line sm" title={t}>{t}</span>; })],
           ['الحالة', G((o) => <StatusBadge map={STATUS} value={o.status} />, (g) => {
             const c = {}; g.items.forEach((o) => { c[o.status] = (c[o.status] || 0) + 1; });
             const ks = Object.keys(c);
