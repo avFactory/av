@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, qs, fileUrl } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import PrintLabelsBtn from '../../components/PrintLabelsBtn.jsx';
+import { OrderPreviewModal } from '../../components/OrderPreview.jsx';
 import { fmtW, fmtDate, fmtDT, STATUS, DESIGN_STATUS } from '../../format.js';
 import { Btn, LinkBtn, Loader, Page, Search, Select, StatusBadge, Table, useAction, useFetch, Badge, showAlert } from '../../ui.jsx';
 
@@ -29,6 +30,7 @@ export default function Orders() {
   const { can, lookups } = useAuth();
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState('');
+  const [preview, setPreview] = useState(null);
   const f = { status: sp.get('status') || '', stage_id: sp.get('stage_id') || '', late: sp.get('late') || '', q };
   const PAGE = 300;
   const { data: first } = useFetch(`/orders${qs({ ...f, limit: PAGE })}`, { live: ['orders'] });
@@ -89,7 +91,8 @@ export default function Orders() {
             const ks = Object.keys(c);
             return ks.length === 1 ? <StatusBadge map={STATUS} value={ks[0]} /> : <span className="d-flex flex-wrap gap-1">{ks.map((k) => <span key={k} className="small"><StatusBadge map={STATUS} value={k} /> {c[k]}</span>)}</span>;
           })],
-          ['المرحلة', G((o) => <span className="one-line sm" title={o.stage_name || ''}>{o.stage_name || '—'}</span>, (g) => <span className="one-line sm" title={uniq(g.items, 'stage_name')}>{uniq(g.items, 'stage_name') || '—'}</span>)], ['العامل', G((o) => <span className="one-line sm" title={o.worker_name || ''}>{o.worker_name || '—'}</span>, (g) => <span className="one-line sm" title={uniq(g.items, 'worker_name') || ''}>{uniq(g.items, 'worker_name') || '—'}</span>)],
+          ['المرحلة', G((o) => <span className="one-line sm" title={o.stage_name || ''}>{o.stage_name || '—'}</span>, (g) => <span className="one-line sm" title={uniq(g.items, 'stage_name')}>{uniq(g.items, 'stage_name') || '—'}</span>)], ['استعراض', G((o) => <Btn size="sm" kind="ghost" onClick={(e) => { e.stopPropagation(); setPreview(o.id); }}>👁 استعراض</Btn>,
+            (g) => <Btn size="sm" kind="ghost" onClick={(e) => { e.stopPropagation(); setPreview(g.items[0].id); }}>👁 استعراض</Btn>)],
           ['التصميم', G((o) => (o.design_status !== 'not_required' ? <Badge tone={o.design_status === 'approved' ? 'ok' : 'warn'}>{DESIGN_STATUS[o.design_status]}</Badge> : '—'), () => '')],
           ['الوزن', G((o) => <span className="n">{fmtW(o.final_weight || o.approx_weight)}</span>, (g) => { const w = g.items.reduce((a, o) => a + Number(o.final_weight || o.approx_weight || 0), 0); return <span className="n">{w > 0 ? fmtW(w) : '—'}</span>; })],
           ['موعد التسليم', G((o) => (o.late ? <Badge tone="bad">{fmtDate(o.due_date)}</Badge> : fmtDate(o.due_date)),
@@ -109,6 +112,7 @@ export default function Orders() {
           {canMore && <Btn kind="ghost" loading={loadingMore} onClick={loadMore}>تحميل المزيد ↓</Btn>}
         </div>
       )}
+      {preview && <OrderPreviewModal id={preview} onClose={() => setPreview(null)} />}
     </Page>
   );
 }

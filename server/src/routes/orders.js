@@ -198,6 +198,20 @@ r.get('/labels', labelsAccess, async (req, res) => {
   res.json(out);
 });
 
+/** استعراض الطلب كاملاً (كل منتجاته بصورها) للعرض والطباعة */
+r.get('/:id/preview', requirePerm('orders.view'), async (req, res) => {
+  const o = await one('select id, cart_ref, order_no from orders where id=$1', [int(req.params.id)]);
+  if (!o) throw notFound('الطلب غير موجود');
+  const items = await many(`select o.id, o.order_no, o.title, o.product_type, o.quantity, o.size, o.color, o.notes, o.status, o.priority,
+      o.approx_weight::text, o.final_weight::text, o.due_date, o.created_at, m.karat, c.shop_name, br.name as branch_name, s.name as stage_name, ${orderThumb()} as thumb
+    from orders o join materials m on m.id=o.material_id left join customers c on c.id=o.customer_id left join customer_branches br on br.id=o.branch_id
+    left join stages s on s.id=o.current_stage_id
+    where ($1::text is not null and o.cart_ref=$1 and o.status not in ('cancelled','rejected')) or ($1::text is null and o.id=$2) order by o.order_no`, [o.cart_ref, o.id]);
+  const f = items[0] || {};
+  res.json({ ref: o.cart_ref || o.order_no, shop_name: f.shop_name, branch_name: f.branch_name, due_date: items.map((x) => x.due_date).filter(Boolean).sort()[0] || null,
+    created_at: items.map((x) => x.created_at).sort()[0], pieces: items.reduce((a, x) => a + Number(x.quantity || 0), 0), items });
+});
+
 r.get('/:id', requirePerm('orders.view'), async (req, res) => {
   const id = int(req.params.id);
   const o = await orderDetail(pool, id);

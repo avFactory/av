@@ -28,6 +28,7 @@ const WorkerStatementPrint = L(() => import('./pages/sup/WorkerStatementPrint.js
 const Casting = L(() => import('./pages/sup/Casting.jsx'));
 const DailyCheck = L(() => import('./pages/sup/DailyCheck.jsx'));
 const ZirconCalc = L(() => import('./pages/sup/ZirconCalc.jsx'));
+const OrderPrint = L(() => import('./components/OrderPreview.jsx'));
 const Orders = L(() => import('./pages/orders/Orders.jsx'));
 const OrderDetail = L(() => import('./pages/orders/OrderDetail.jsx'));
 const NewOrder = L(() => import('./pages/orders/NewOrder.jsx'));
@@ -112,6 +113,7 @@ export default function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/" element={<Navigate to={homeFor(me)} replace />} />
         <Route path="/print/batch/:id" element={S(<Batch print />)} />
+        <Route path="/print/order/:id" element={S(<OrderPrint />, ['orders.view'])} />
         <Route path="/print/labels" element={me?.is_3d ? S(<Labels />) : S(<Labels />, ['orders.view'])} />
         <Route path="/print/invoice/:id" element={S(<InvoiceView print />)} />
         <Route path="/print/worker-statement/:id" element={S(<WorkerStatementPrint />, ['workers.view', 'custody.issue', 'custody.receive'])} />

@@ -1203,3 +1203,38 @@ td b.child-no, .row-group td b { white-space: nowrap; }
 }
 .file-pick-paste { border-style: solid; }
 .bulk-paste { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 6px; }
+
+/* استعراض الطلب وطباعته: بطاقات بنفس مقاس بطاقات إدخال الطلب بالصور */
+.op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.op-card { border: 1px solid var(--bs-border-color); border-radius: 14px; overflow: hidden; background: var(--bs-body-bg); display: flex; flex-direction: column; break-inside: avoid; page-break-inside: avoid; }
+.op-img { position: relative; aspect-ratio: 9 / 16; background: #111; display: grid; place-items: center; }
+.op-img img, .op-img .zoom-thumb { width: 100%; height: 100%; object-fit: contain; border: 0; border-radius: 0; background: transparent; }
+.op-img .zoom-thumb img { object-fit: contain; }
+.op-n { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 1; background: #fff; color: #000; border-radius: 6px; padding: 0 7px; font-weight: 700; font-size: .85rem; }
+.op-ph { color: #777; font-size: 2rem; }
+.op-body { padding: 8px 10px; display: grid; gap: 3px; }
+.op-body b { font-size: 1rem; }
+.op-prio { color: var(--bs-danger); font-size: .85rem; }
+.op-t { font-size: .82rem; color: var(--bs-secondary-color); }
+.op-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.op-tags span { border: 1px solid var(--bs-border-color); border-radius: 999px; padding: 0 8px; font-size: .8rem; }
+.op-tags .op-q { background: var(--bs-dark); color: #fff; border-color: var(--bs-dark); font-weight: 700; }
+.op-no { color: var(--bs-secondary-color); text-align: start; }
+.op-head { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.op-head div { display: grid; }
+.op-head span { font-size: .75rem; color: var(--bs-secondary-color); }
+.op-head b { font-size: .95rem; }
+.op-print { padding: 16px; max-width: 1100px; margin: 0 auto; background: #fff; color: #000; }
+.op-brand { display: flex; align-items: center; gap: 10px; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
+.op-brand img { height: 36px; }
+.op-brand span { margin-inline-start: auto; font-weight: 700; font-size: 1.2rem; }
+.op-print .op-head { margin-bottom: 12px; }
+@media print {
+  .op-print { padding: 0; max-width: none; }
+  .op-print .op-grid { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .op-print .op-card { border-color: #999; border-radius: 8px; }
+  .op-print .op-img { aspect-ratio: 4 / 5; }
+  .op-print .op-body { padding: 4px 6px; gap: 2px; }
+  .op-print .op-body b { font-size: .85rem; }
+  .op-print .op-tags span, .op-print .op-t, .op-print .op-no { font-size: .7rem; }
+}
