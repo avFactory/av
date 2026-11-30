@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, fileUrl } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { COLORS, METHODS } from '../../format.js';
-import { Btn, Card, Field, FilePicker, Input, Page, SearchSelect, Select, Textarea, WeightInput, useAction, useFetch, showAlert, askConfirm, ZoomThumb, filesFromTransfer } from '../../ui.jsx';
+import { Btn, Card, Field, FilePicker, Input, Page, SearchSelect, Select, Textarea, WeightInput, useAction, useFetch, showAlert, askConfirm, ZoomThumb, filesFromTransfer, filesFromClipboard, readClipboardImages } from '../../ui.jsx';
 
 const COMMON_TYPES = ['خاتم', 'حلق', 'سلسال', 'أسورة', 'عقد', 'طقم', 'تعليقة', 'خلخال', 'دبلة', 'بروش'];
 const blankItem = (prev) => ({ product_id: '', title: '', product_type: '', karat: prev?.karat || '21', color: prev?.color || 'yellow', quantity: '1', approx_weight: '', size: '', route_id: '', notes: '', images: [] });
@@ -98,7 +98,7 @@ export default function NewOrder() {
             </Field>
           )}
         </Card>
-        <BulkDrop onFiles={addBulk} count={items.filter((x) => x.bulk).length} />
+        <BulkDrop onFiles={addBulk} count={items.filter((x) => x.bulk).length} paste={!(openIdx >= 0 && items[openIdx] && !items[openIdx].bulk)} />
         {items.some((x) => x.bulk) && (
           <Card title={`منتجات الطلب بالصور (${items.filter((x) => x.bulk).length})`} actions={
             <span className="d-flex gap-2 align-items-center small">للكل:
@@ -187,9 +187,23 @@ function ItemRow({ i, it, product, onOpen, onRemove }) {
 const ACCEPT = 'image/*,.pdf';
 
 /** منطقة السحب الكبيرة: اسحب كل الصور والتصاميم مرة واحدة (من واتساب أو الجهاز) — كل صورة منتج */
-function BulkDrop({ onFiles, count }) {
+function BulkDrop({ onFiles, count, paste }) {
   const ref = useRef(null);
   const [drag, setDrag] = useState(false);
+  const cb = useRef(onFiles); cb.current = onFiles;
+  // لا توجد بطاقة منتج مفتوحة: الصورة الملصوقة (Ctrl+V) تصير منتجاً جديداً
+  useEffect(() => {
+    if (!paste) return undefined;
+    const h = async (e) => {
+      const hasFile = [...(e.clipboardData?.items || [])].some((it) => it.kind === 'file') || /<img/i.test(e.clipboardData?.getData('text/html') || '');
+      if (!hasFile) return;
+      e.preventDefault();
+      cb.current(await filesFromClipboard(e.clipboardData, ACCEPT));
+    };
+    window.addEventListener('paste', h);
+    return () => window.removeEventListener('paste', h);
+  }, [paste]);
+  const pasteBtn = async (e) => { e.stopPropagation(); try { onFiles(await readClipboardImages()); } catch (err) { showAlert(err.message); } };
   return (
     <div className={`bulk-drop ${drag ? 'dragging' : ''}`} role="button" tabIndex={0}
       onClick={() => ref.current?.click()} onKeyDown={(e) => { if (e.key === 'Enter') ref.current?.click(); }}
@@ -198,6 +212,7 @@ function BulkDrop({ onFiles, count }) {
       onDrop={async (e) => { e.preventDefault(); setDrag(false); onFiles(await filesFromTransfer(e.dataTransfer, ACCEPT)); }}>
       <b>⇩ اسحب كل الصور والتصاميم هنا مرة واحدة</b>
       <span>كل صورة تصير منتجاً في نفس الطلب، وتحتها تختار العيار واللون والعدد والنوع — {count ? `أضف المزيد (${count} صورة الآن)` : 'أو اضغط لاختيار الصور'}</span>
+      <span className="bulk-paste"><button type="button" className="btn btn-sm btn-outline-dark" onClick={pasteBtn}>📋 لصق صورة من واتساب</button>{paste && <small> أو انسخ الصورة واضغط Ctrl+V</small>}</span>
       <input ref={ref} type="file" hidden multiple accept={ACCEPT} onChange={(e) => { onFiles([...e.target.files]); e.target.value = ''; }} />
     </div>
   );

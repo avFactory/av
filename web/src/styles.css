@@ -1201,3 +1201,5 @@ td b.child-no, .row-group td b { white-space: nowrap; }
   .orders-list .one-line.md { max-width: 100px; }
   .orders-list .one-line.sm { max-width: 80px; }
 }
+.file-pick-paste { border-style: solid; }
+.bulk-paste { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 6px; }

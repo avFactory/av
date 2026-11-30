@@ -524,6 +524,52 @@ export function ZoomThumb({ src, full, className = '', alt = '' }) {
 const IMG_RE = /\.(jpe?g|png|webp|gif|heic|heif|bmp)(\?|$)/i;
 const okType = (f, accept) => !accept || accept === '*' || accept.split(',').some((a) => { a = a.trim(); return a.endsWith('/*') ? (f.type || '').startsWith(a.slice(0, -1)) : a.startsWith('.') ? f.name.toLowerCase().endsWith(a) : f.type === a; }) || (accept.includes('image/') && IMG_RE.test(f.name));
 
+const named = (f, i = 0) => (f.name && f.name !== 'image.png' && f.name !== 'image' ? f
+  : new File([f], `whatsapp-${Date.now()}-${i}.${((f.type || 'image/png').split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type || 'image/png' }));
+const dataUrlFile = async (url) => {
+  try {
+    // data: تُفك مباشرة (سياسة الأمان تمنع fetch لها)؛ blob:/روابط الصور تُحمّل
+    const m = url.match(/^data:(image\/[\w+.-]+);base64,(.*)$/i);
+    const b = m ? new Blob([Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0))], { type: m[1] }) : await (await fetch(url)).blob();
+    return b.type.startsWith('image/') ? named(new File([b], '', { type: b.type })) : null;
+  } catch { return null; }
+};
+
+/**
+ * صور من حدث اللصق (Ctrl+V) — نسخ الصورة من واتساب ويب/ديسكتوب أو أي مكان:
+ * الملفات، ثم عناصر الحافظة، ثم صورة داخل HTML المنسوخ (data:/blob:/رابط).
+ */
+export async function filesFromClipboard(cd, accept = 'image/*') {
+  if (!cd) return [];
+  let fs = [...(cd.files || [])];
+  if (!fs.length) fs = [...(cd.items || [])].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+  fs = fs.filter((f) => okType(f, accept) || (f.type || '').startsWith('image/'));
+  if (fs.length) return fs.map(named);
+  const html = cd.getData?.('text/html') || '';
+  const src = (html.match(/<img[^>]+src=["']([^"']+)/i) || [])[1];
+  if (src && /^(data:image|blob:|https?:)/.test(src)) { const f = await dataUrlFile(src); return f ? [f] : []; }
+  return [];
+}
+
+/** زر «لصق»: يقرأ الصورة المنسوخة مباشرة من الحافظة (يفيد على الجوال وبدون لوحة مفاتيح) */
+export async function readClipboardImages() {
+  if (!navigator.clipboard?.read) throw new Error('المتصفح لا يدعم القراءة من الحافظة — استخدم Ctrl+V أو اضغط مطولاً واختر لصق');
+  let items;
+  try { items = await navigator.clipboard.read(); } catch { throw new Error('اسمح للمتصفح بالوصول للحافظة، أو استخدم Ctrl+V'); }
+  const out = [];
+  for (const it of items) {
+    const t = it.types.find((x) => x.startsWith('image/'));
+    if (t) { out.push(named(new File([await it.getType(t)], '', { type: t }), out.length)); continue; }
+    if (it.types.includes('text/html')) {
+      const html = await (await it.getType('text/html')).text();
+      const src = (html.match(/<img[^>]+src=["']([^"']+)/i) || [])[1];
+      const f = src && (await dataUrlFile(src)); if (f) out.push(f);
+    }
+  }
+  if (!out.length) throw new Error('لا توجد صورة منسوخة — انسخ الصورة من واتساب أولاً (كليك يمين على الصورة ← نسخ)');
+  return out;
+}
+
 /** ملفات من السحب والإفلات (من سطح المكتب أو واتساب ويب/ديسكتوب) أو من رابط صورة مسحوبة */
 export async function filesFromTransfer(dt, accept) {
   const files = [...(dt?.files || [])].filter((f) => okType(f, accept));
@@ -564,11 +610,12 @@ export function FilePicker({ label, value = [], onChange, accept = 'image/*', ma
   }, [max]);
   useEffect(() => {
     if (!globalPaste) return undefined;
-    const h = (e) => {
-      const fs = [...(e.clipboardData?.files || [])].filter((f) => okType(f, accept));
-      if (!fs.length) return;
+    const h = async (e) => {
+      // لصق نص في حقل كتابة: يبقى كما هو
+      const hasFile = [...(e.clipboardData?.items || [])].some((it) => it.kind === 'file') || /<img/i.test(e.clipboardData?.getData('text/html') || '');
+      if (!hasFile) return;
       e.preventDefault();
-      add(fs.map((f, i) => (f.name && f.name !== 'image.png' ? f : new File([f], `paste-${Date.now()}-${i}.${(f.type.split('/')[1] || 'png')}`, { type: f.type }))));
+      add(await filesFromClipboard(e.clipboardData, accept));
     };
     window.addEventListener('paste', h);
     return () => window.removeEventListener('paste', h);
@@ -596,7 +643,12 @@ export function FilePicker({ label, value = [], onChange, accept = 'image/*', ma
             <b>+</b><span>{value.length ? 'إضافة المزيد' : 'إضافة ملفات'}</span>
           </button>
         )}
-        {value.length < max && <div className="file-pick-drop">⇩ اسحب الصور هنا من واتساب أو جهازك{globalPaste ? ' — أو الصقها Ctrl+V' : ''}</div>}
+        {value.length < max && accept.includes('image') && (
+          <button type="button" className="file-pick-add file-pick-paste" title="انسخ الصورة من واتساب ثم اضغط هنا" onClick={async () => { try { add(await readClipboardImages()); } catch (err) { showAlert(err.message); } }}>
+            <b>📋</b><span>لصق صورة</span>
+          </button>
+        )}
+        {value.length < max && <div className="file-pick-drop">⇩ اسحب الصور هنا من واتساب أو جهازك{globalPaste ? ' — أو انسخ الصورة من واتساب والصقها Ctrl+V في أي مكان بالصفحة' : ''}</div>}
       </div>
       <input ref={ref} type="file" hidden multiple accept={accept} onChange={(e) => add([...e.target.files])} />
       {hint && <span className="form-text mt-0">{hint}</span>}
