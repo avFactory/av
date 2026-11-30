@@ -40,10 +40,32 @@ function label(view, a, [f, t]) {
 // لون الطلب في الجدول حسب حالته
 const tone = (o) => (o.late ? 'late' : o.status === 'delivered' ? 'done' : o.status === 'ready' ? 'ready' : o.status === 'in_production' ? 'prod' : 'wait');
 
+/** الطلب الرئيسي مرة واحدة: بنود الطلب متعدد المنتجات (نفس رقم الطلب ونفس الموعد) تُدمج في سطر واحد */
+function groupMain(list) {
+  const m = new Map();
+  for (const o of list) {
+    const k = `${o.cart_ref || o.order_no}|${o.due || ''}`;
+    (m.get(k) || m.set(k, []).get(k)).push(o);
+  }
+  return [...m.values()].map((items) => {
+    if (items.length === 1) return { ...items[0], n: 1 };
+    const f = items[0];
+    const st = items.map((x) => x.status);
+    const status = st.every((x) => x === 'delivered') ? 'delivered' : st.every((x) => ['ready', 'delivered'].includes(x)) ? 'ready' : st.includes('in_production') ? 'in_production' : f.status;
+    const uniq = (k) => [...new Set(items.map((x) => x[k]).filter(Boolean))].join('، ');
+    return {
+      ...f, n: items.length, order_no: f.cart_ref, status, late: items.some((x) => x.late),
+      title: items.map((x) => `${x.title} ×${x.quantity}`).join('، '),
+      quantity: items.reduce((a, x) => a + Number(x.quantity || 0), 0), grams: items.reduce((a, x) => a + Number(x.grams || 0), 0),
+      thumb: items.find((x) => x.thumb)?.thumb || null, stage_name: uniq('stage_name'), worker_name: uniq('worker_name'),
+    };
+  });
+}
+
 function Chip({ o }) {
   return (
     <Link to={`/orders/${o.id}`} className={`sch-chip ${tone(o)}`} title={`${o.order_no} — ${o.title}${o.shop_name ? ` — ${o.shop_name}` : ''}`}>
-      <b dir="ltr">{o.order_no.replace(/^ORD-\d{4}-0*/, '#')}</b> <span>{o.shop_name || o.title}</span>
+      <b dir="ltr">{o.order_no.replace(/^ORD-\d{4}-0*/, '#')}</b>{o.n > 1 && <small className="sch-items">{o.n} بنود</small>} <span>{o.shop_name || o.title}</span>
     </Link>
   );
 }
@@ -54,7 +76,7 @@ function OrderRow({ o }) {
       {o.thumb ? <img src={fileUrl(o.thumb, 200)} alt="" loading="lazy" /> : <span className="sch-noimg">◇</span>}
       <span className="sch-main">
         <b>{o.title}</b>
-        <span className="small text-body-secondary"><span dir="ltr">{o.order_no}</span>{o.shop_name ? ` · ${o.shop_name}${o.branch_name ? ` — ${o.branch_name}` : ''}` : ' · داخلي'} · الكمية {o.quantity}</span>
+        <span className="small text-body-secondary"><span dir="ltr">{o.order_no}</span>{o.n > 1 ? ` · ${o.n} بنود` : ''}{o.shop_name ? ` · ${o.shop_name}${o.branch_name ? ` — ${o.branch_name}` : ''}` : ' · داخلي'} · الكمية {o.quantity}</span>
         <span className="small">{o.stage_name || '—'}{o.worker_name ? ` · ${o.worker_name}` : ''}</span>
       </span>
       <span className="sch-st">{o.late && <Badge tone="bad">متأخر</Badge>} <StatusBadge map={STATUS} value={o.status} /></span>
@@ -69,7 +91,9 @@ export default function Schedule() {
   const [a, setA] = useState(todayISO());
   const [f, t] = range(view, a);
   const { data } = useFetch(`/orders/schedule${qs({ from: f, to: t })}`, { live: ['orders'], deps: [f, t] });
-  const rows = data?.rows || [];
+  const rows = groupMain(data?.rows || []);
+  const overdue = groupMain(data?.overdue || []);
+  const noDue = groupMain(data?.no_due || []);
   const byDay = rows.reduce((m, o) => { (m[o.due] ||= []).push(o); return m; }, {});
   const count = (k) => rows.filter((o) => (k === 'late' ? o.late : o.status === k)).length;
   const today = data?.today || todayISO();
@@ -110,16 +134,16 @@ export default function Schedule() {
             <button type="button" className="btn btn-sm btn-dark ms-auto" onClick={() => setA(data.next_due.day)}>الذهاب إليه ←</button>
           </div>
         )}
-        {data.no_due?.length > 0 && (
+        {noDue.length > 0 && (
           <details className="card mb-3">
-            <summary className="p-2">📌 طلبات مفتوحة بدون موعد تسليم (لا تظهر في التقويم): <b>{data.no_due.length}</b></summary>
-            <div className="sch-list p-2">{data.no_due.map((o) => <OrderRow key={o.id} o={o} />)}</div>
+            <summary className="p-2">📌 طلبات مفتوحة بدون موعد تسليم (لا تظهر في التقويم): <b>{noDue.length}</b></summary>
+            <div className="sch-list p-2">{noDue.map((o) => <OrderRow key={o.id} o={o} />)}</div>
           </details>
         )}
-        {data.overdue.length > 0 && (
+        {overdue.length > 0 && (
           <details className="card sch-overdue mb-3">
-            <summary>⚠ طلبات تجاوزت موعد التسليم ولم تُسلَّم: <b>{data.overdue.length}</b></summary>
-            <div className="sch-list p-2">{data.overdue.map((o) => <OrderRow key={o.id} o={{ ...o, title: `${o.title} — كان موعده ${o.due}` }} />)}</div>
+            <summary>⚠ طلبات تجاوزت موعد التسليم ولم تُسلَّم: <b>{overdue.length}</b></summary>
+            <div className="sch-list p-2">{overdue.map((o) => <OrderRow key={o.id} o={{ ...o, title: `${o.title} — كان موعده ${o.due}` }} />)}</div>
           </details>
         )}
 

@@ -1238,3 +1238,4 @@ td b.child-no, .row-group td b { white-space: nowrap; }
   .op-print .op-body b { font-size: .85rem; }
   .op-print .op-tags span, .op-print .op-t, .op-print .op-no { font-size: .7rem; }
 }
+.sch-items { font-size: .68rem; background: var(--bs-dark); color: #fff; border-radius: 999px; padding: 0 6px; margin-inline-start: 4px; font-weight: 600; }
