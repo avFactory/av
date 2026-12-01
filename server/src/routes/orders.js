@@ -77,7 +77,7 @@ r.post('/', requirePerm('orders.manage'), async (req, res) => {
 r.post('/multi', requirePerm('orders.manage'), async (req, res) => {
   const { items, ...common } = req.body || {};
   if (!Array.isArray(items) || !items.length) throw bad('أضف منتجاً واحداً على الأقل');
-  if (items.length > 50) throw bad('عدد المنتجات كبير');
+  if (items.length > 200) throw bad('عدد المنتجات كبير (الحد 200 منتج في الطلب الواحد)');
   res.json(await tx(async (db) => {
     if (items.length === 1) { const o = await createStaffOrder(db, req, { ...common, ...items[0] }); return { cart_ref: null, orders: [{ id: o.id, order_no: o.order_no }] }; }
     const ref = await newGroupNo(db);
