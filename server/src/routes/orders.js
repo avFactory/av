@@ -446,6 +446,40 @@ r.post('/:id/cancel', requirePerm('orders.manage'), async (req, res) => {
 });
 
 /**
+ * تعديل عميل الطلب (وفرعه) لكل منتجات الطلب. يُمنع إذا كان على الطلب فاتورة صادرة أو منتج مسلَّم
+ * أو ذهب مستلم من العميل (حتى لا تختلط حسابات العملاء) — تُصحح تلك أولاً.
+ */
+r.post('/:id/customer', requirePerm('orders.manage'), async (req, res) => {
+  res.json(await tx(async (db) => {
+    const o = await prod.lockOrder(db, int(req.params.id));
+    const customerId = req.body.customer_id ? int(req.body.customer_id, 'العميل') : null;
+    const branchId = customerId && req.body.branch_id ? int(req.body.branch_id, 'الفرع') : null;
+    const reason = str(req.body.reason, 'سبب التعديل', { max: 300 });
+    const ids = o.cart_ref
+      ? (await db.query("select id from orders where cart_ref=$1 and status not in ('cancelled','rejected') order by id for update", [o.cart_ref])).rows.map((x) => x.id)
+      : [o.id];
+    const cust = customerId ? (await db.query("select id, shop_name, branches_only from customers where id=$1 and status='approved'", [customerId])).rows[0] : null;
+    if (customerId && !cust) throw bad('العميل غير موجود أو غير معتمد');
+    if (branchId && !(await db.query('select 1 from customer_branches where id=$1 and customer_id=$2 and active', [branchId, customerId])).rowCount) throw bad('الفرع لا يتبع هذا العميل');
+    if (cust?.branches_only && !branchId && (await db.query('select 1 from customer_branches where customer_id=$1 and active limit 1', [customerId])).rowCount) throw bad(`اختر فرع ${cust.shop_name}`);
+    if ((await db.query("select 1 from orders where id = any($1::int[]) and status='delivered' limit 1", [ids])).rowCount) throw conflict('في الطلب منتج مسلَّم للعميل — لا يمكن تغيير العميل');
+    const inv = await db.query(`select i.invoice_no from invoice_lines l join invoices i on i.id=l.invoice_id
+      where (l.order_id = any($1::int[]) or l.covers && $1::int[]) and i.status='issued' limit 1`, [ids]);
+    if (inv.rowCount) throw conflict(`الطلب مفوتر (${inv.rows[0].invoice_no}) — ألغِ الفاتورة أولاً ثم غيّر العميل`);
+    const cg = await db.query("select 1 from gold_ledger g where g.order_id = any($1::int[]) and g.kind='customer_gold_in' and not exists (select 1 from gold_ledger r where r.reverses_id=g.id) limit 1", [ids]);
+    if (cg.rowCount) throw conflict('على الطلب ذهب مستلم من العميل الحالي — ألغِ تسجيله أولاً ثم غيّر العميل وسجّله للعميل الجديد');
+    const old = (await db.query('select c.shop_name, br.name as branch from orders o left join customers c on c.id=o.customer_id left join customer_branches br on br.id=o.branch_id where o.id=$1', [o.id])).rows[0];
+    const name = (n, b) => (n ? `${n}${b ? ` — ${b}` : ''}` : 'طلب داخلي');
+    const newBranch = branchId ? (await db.query('select name from customer_branches where id=$1', [branchId])).rows[0].name : null;
+    await db.query('update orders set customer_id=$2, branch_id=$3, updated_at=now() where id = any($1::int[])', [ids, customerId, branchId]);
+    const note = `تغيير العميل من «${name(old.shop_name, old.branch)}» إلى «${name(cust?.shop_name, newBranch)}»${reason ? `: ${reason}` : ''}`;
+    for (const id of ids) await prod.logStage(db, id, null, 'note', req.user.id, note, false);
+    await audit(db, req, 'order.change_customer', 'order', o.id, { ids, from: name(old.shop_name, old.branch), to: name(cust?.shop_name, newBranch), reason });
+    return { ok: true, updated: ids.length };
+  }));
+});
+
+/**
  * إضافة منتج على طلب قائم (بعد إنشائه): يصبح بنداً جديداً بنفس رقم الطلب ونفس العميل والفرع والموعد.
  * الطلب المكوّن من منتج واحد يتحول لطلب متعدد المنتجات. يبدأ إنتاج البند إن كان الطلب قيد التصنيع.
  */

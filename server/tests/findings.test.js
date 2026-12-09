@@ -1242,3 +1242,27 @@ test('إضافة منتج على طلب قائم: الطلب الواحد يصب
   await call('POST', `/orders/${r2.data.id}/cancel`, { reason: 'x' });
   assert.equal((await call('POST', `/orders/${r2.data.id}/add-item`, { title: 'x', karat: 21 })).status, 409);
 });
+
+test('تعديل عميل الطلب: يُطبق على كل منتجات الطلب مع الفرع، ويُمنع مع ذهب مستلم من العميل أو فاتورة', async () => {
+  const c1 = (await call('POST', '/admin/customers', { shop_name: 'عميل أول للتعديل' })).data.id;
+  const c2 = (await call('POST', '/admin/customers', { shop_name: 'عميل ثان للتعديل' })).data.id;
+  for (const c of [c1, c2]) await pool.query("update customers set status='approved' where id=$1", [c]);
+  const br = (await pool.query("insert into customer_branches(customer_id, name) values ($1,'فرع الشمال') returning id", [c2])).rows[0].id;
+  const m = await call('POST', '/orders/multi', { customer_id: c1, items: [{ title: 'عقد', product_type: 'عقد', karat: 21 }, { title: 'خاتم', product_type: 'خاتم', karat: 21 }] });
+  const [a, b] = m.data.orders;
+  assert.equal((await call('POST', `/orders/${a.id}/customer`, { customer_id: c2, branch_id: 999999 })).status, 400, 'فرع لا يتبع العميل');
+  const r = await call('POST', `/orders/${b.id}/customer`, { customer_id: c2, branch_id: br, reason: 'سُجّل على عميل خطأ' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.updated, 2);
+  const rows = (await pool.query('select customer_id, branch_id from orders where id = any($1::int[]) order by id', [[a.id, b.id]])).rows;
+  assert.deepEqual(rows.map((x) => [x.customer_id, x.branch_id]), [[c2, br], [c2, br]]);
+  // طلب داخلي
+  assert.equal((await call('POST', `/orders/${a.id}/customer`, { customer_id: null })).status, 200);
+  assert.equal((await pool.query('select customer_id from orders where id=$1', [b.id])).rows[0].customer_id, null);
+  // ذهب مستلم من العميل يمنع التغيير
+  await call('POST', `/orders/${a.id}/customer`, { customer_id: c1 });
+  assert.equal((await call('POST', `/orders/${a.id}/allocate`, { weight: '2', source: 'customer' })).status, 200);
+  const blk = await call('POST', `/orders/${a.id}/customer`, { customer_id: c2 });
+  assert.equal(blk.status, 409);
+  assert.match(blk.data.error, /ذهب مستلم من العميل/);
+});
