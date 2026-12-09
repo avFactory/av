@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { api, fileUrl } from '../api.js';
 import { COLORS, fmtDate, fmtW } from '../format.js';
-import { Btn, ErrorBox, Loader, Modal, ZoomThumb } from '../ui.jsx';
+import { Btn, ErrorBox, Loader, Modal, ZoomThumb, showAlert, useToast } from '../ui.jsx';
+import { orderPageImages, copyImage } from '../orderImages.js';
 import { useAuth } from '../auth.jsx';
 import { printUrl } from './WorkerStatement.jsx';
 
@@ -44,17 +45,69 @@ function Head({ d }) {
   );
 }
 
-/** نافذة «استعراض» من شاشة الطلبات، مع طباعة الطلب كاملاً بضغطة واحدة */
+/** صور صفحات الطلب: نسخ كل صفحة (للصقها في واتساب)، ومشاركة الكل من الجوال، أو التحميل */
+function CopyPages({ pages, onClose }) {
+  const toast = useToast();
+  const [copied, setCopied] = useState({});
+  const files = pages.map((p) => new File([p.blob], p.name, { type: 'image/png' }));
+  const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files });
+  const copy = async (p, i) => {
+    try { await copyImage(p.blob); setCopied((c) => ({ ...c, [i]: true })); toast(`نُسخت ${pages.length > 1 ? `الصفحة ${i + 1}` : 'صورة الطلب'} — الصقها في واتساب`, 'ok'); }
+    catch (e) { showAlert(e.message); }
+  };
+  const share = async () => { try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') showAlert(e.message); } };
+  const download = () => pages.forEach((p, i) => setTimeout(() => { const a = document.createElement('a'); a.href = p.url; a.download = p.name; a.click(); }, i * 300));
+  return (
+    <div className="op-copy">
+      <div className="hrow between wrap gap mb-2">
+        <b>صور الطلب ({pages.length} {pages.length > 1 ? 'صفحات' : 'صفحة'}) — انسخ كل صفحة والصقها في واتساب</b>
+        <div className="hrow gap">
+          {canShare && <Btn kind="ok" onClick={share}>↗ مشاركة الكل (واتساب)</Btn>}
+          <Btn kind="ghost" onClick={download}>⬇ تحميل الكل</Btn>
+          <Btn kind="ghost" onClick={onClose}>رجوع</Btn>
+        </div>
+      </div>
+      <div className="op-pages">
+        {pages.map((p, i) => (
+          <div key={p.name} className="op-page">
+            <img src={p.url} alt={p.name} />
+            <Btn kind={copied[i] ? 'ok' : undefined} onClick={() => copy(p, i)}>{copied[i] ? '✓ نُسخت' : `📋 نسخ${pages.length > 1 ? ` الصفحة ${i + 1}` : ''}`}</Btn>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** نافذة «استعراض» من شاشة الطلبات، مع طباعة الطلب كاملاً بضغطة واحدة ونسخه كصور */
 export function OrderPreviewModal({ id, onClose }) {
+  const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
+  const [pages, setPages] = useState(null);
+  const [making, setMaking] = useState(false);
   useEffect(() => { api.get(`/orders/${id}/preview`).then(setD).catch(setErr); }, [id]);
+  useEffect(() => () => pages?.forEach((p) => URL.revokeObjectURL(p.url)), [pages]);
+  const makeImages = async () => {
+    setMaking(true);
+    try {
+      const ps = await orderPageImages(d);
+      setPages(ps);
+      // صفحة واحدة: تُنسخ مباشرة
+      if (ps.length === 1) { try { await copyImage(ps[0].blob); toast('نُسخت صورة الطلب — الصقها في واتساب', 'ok'); } catch { /* يبقى زر النسخ */ } }
+    } catch (e) { showAlert(e.message); } finally { setMaking(false); }
+  };
   return (
     <Modal open onClose={onClose} wide title={d ? `استعراض الطلب ${d.ref}` : 'استعراض الطلب'}>
       {err ? <ErrorBox error={err} /> : !d ? <Loader /> : (
         <div className="op-wrap">
-          <div className="hrow between wrap gap mb-2"><Head d={d} /><Btn onClick={() => printUrl(`/print/order/${id}`)}>🖨 طباعة الطلب كاملاً</Btn></div>
-          <OrderPreviewGrid d={d} />
+          <div className="hrow between wrap gap mb-2"><Head d={d} />
+            <div className="hrow gap">
+              <Btn kind="ghost" loading={making} onClick={makeImages}>📋 نسخ الطلب كصور</Btn>
+              <Btn onClick={() => printUrl(`/print/order/${id}`)}>🖨 طباعة الطلب كاملاً</Btn>
+            </div>
+          </div>
+          {pages ? <CopyPages pages={pages} onClose={() => setPages(null)} /> : <OrderPreviewGrid d={d} />}
         </div>
       )}
     </Modal>
