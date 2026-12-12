@@ -17,7 +17,7 @@ import { nextItemNo, orderCopyColumns, groupInfo, newGroupNo } from '../lib/orde
 import { applyDueDate, capacity } from '../lib/leadTime.js';
 import { bullionVals } from './catalog.js';
 import { addInternalImages, is3D } from '../lib/internalImages.js';
-import { advanceGroup, set3d, setPriority } from '../lib/orderGroup3d.js';
+import { advanceGroup, set3d, split3d, setPriority } from '../lib/orderGroup3d.js';
 import { moveToShortage, resumeShortage } from '../lib/shortage.js';
 
 const r = Router();
@@ -609,6 +609,10 @@ r.post('/:id/group-advance', requirePerm('orders.view'), async (req, res) => {
 });
 
 /** مرحلة 3D: هل تحتاج القطعة تصميم أو طباعة */
+r.post('/:id/split-3d', requirePerm('orders.view'), async (req, res) => {
+  res.json(await tx((db) => split3d(db, req, int(req.params.id))));
+});
+
 r.post('/:id/3d', requirePerm('orders.view'), async (req, res) => {
   res.json(await tx((db) => set3d(db, req, int(req.params.id), req.body)));
 });

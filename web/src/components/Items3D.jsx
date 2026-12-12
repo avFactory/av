@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { api, fileUrl } from '../api.js';
 import { COLORS } from '../format.js';
-import { Btn, FileLink, useAction, showAlert, filesFromTransfer } from '../ui.jsx';
+import { Btn, FileLink, useAction, showAlert, askConfirm, filesFromTransfer } from '../ui.jsx';
 import { t } from '../i18n.js';
 import { PriorityBadge, PriorityChips } from './Priority.jsx';
 import { printLabels } from './PrintLabelsBtn.jsx';
@@ -13,9 +13,38 @@ const KIND = { model3d: '3D', design: 'تصميم', reference: 'مرجع', inter
  * فريق 3D: كل منتجات الطلب بكل صورها، ولكل منتج: تحتاج تصميم / طباعة / لا تحتاج،
  * وإضافة صور وملفات 3D (STL/OBJ/3DM…) على المنتج — لا تظهر للعميل.
  */
+/**
+ * زر فصل الطلب جذرياً بعد تحديد كل المنتجات: باركود جديد لما لا يحتاج تصميماً ولا طباعة،
+ * ويبقى الرقم الأصلي لما يحتاج تصميماً أو طباعة.
+ */
+export function Split3D({ items, base, busy, run, reload }) {
+  const unchecked = items.filter((x) => !x.d3_checked_at).length;
+  const none = items.filter((x) => x.d3_checked_at && !x.needs_3d_design && !x.needs_3d_print).length;
+  const needs = items.filter((x) => x.needs_3d_design || x.needs_3d_print).length;
+  const ready = !unchecked && none > 0 && needs > 0;
+  const go = () => run(async () => {
+    if (!(await askConfirm(t('فصل الطلب إلى باركودين: {a} منتج لا يحتاج تصميماً أو طباعة (رقم وباركود جديد)، و{b} منتج يحتاج تصميماً أو طباعة (يبقى برقم الطلب الحالي)؟', { a: none, b: needs }), { ok: t('نعم، افصل الطلب') }))) return;
+    const r = await api.post(`${base}/orders/${items[0].id}/split-3d`);
+    reload();
+    const msg = t('تم فصل الطلب: {a} منتج لا يحتاج إلى الطلب الجديد {ref}{m}، و{b} منتج يحتاج تصميماً أو طباعة بقي في {kept}.', { a: r.none, ref: r.new_ref, b: r.needs, kept: r.kept_ref, m: r.moved ? t(' (انتقل للمرحلة التالية)') : '' });
+    if (await askConfirm(`${msg}\n\n${t('طباعة باركود الطلب الجديد الآن؟')}`, { ok: t('🏷 طباعة الباركود'), cancel: t('لاحقاً') })) await printLabels([r.new_first_id]);
+  });
+  return (
+    <div className={`split3d ${ready ? 'ready' : ''}`}>
+      <div className="small">
+        <b>{t('فصل الطلب جذرياً إلى باركودين')}</b>
+        <div className="text-body-secondary">{unchecked ? t('حدد لكل منتج: تصميم / طباعة / لا يحتاج — باقي {n} بدون تحديد', { n: unchecked })
+          : !none ? t('كل المنتجات تحتاج تصميماً أو طباعة — لا حاجة للفصل') : !needs ? t('كل المنتجات لا تحتاج — انقل الطلب كاملاً بدون فصل')
+            : t('{a} لا يحتاج → باركود جديد · {b} يحتاج تصميم/طباعة → يبقى برقم الطلب', { a: none, b: needs })}</div>
+      </div>
+      <Btn kind={ready ? 'dark' : 'ghost'} loading={busy} disabled={!ready} onClick={go}>✂ {t('فصل الطلب')}</Btn>
+    </div>
+  );
+}
+
 export default function Items3D({ items, reload, canMoveAll, firstId }) {
   const [run, busy] = useAction();
-  const mark = (x, body) => run(async () => { const r = await api.post(`/w/orders/${x.id}/3d`, body); reload(); if (r?.split) showAlert(`فُصل المنتج من الطلب برقم وباركود جديد ${r.split.order_no} وانتقل للمرحلة التالية (لا يحتاج 3D)`); });
+  const mark = (x, body) => run(async () => { await api.post(`/w/orders/${x.id}/3d`, body); reload(); });
   const move = () => run(async () => {
     const r = await api.post(`/w/orders/${firstId}/group-advance`);
     reload();
@@ -32,6 +61,7 @@ export default function Items3D({ items, reload, canMoveAll, firstId }) {
         </span>
       </div>
       {items.map((x, i) => <Item3D key={x.id} n={i + 1} x={x} busy={busy} mark={mark} run={run} reload={reload} />)}
+      {items.length > 1 && <Split3D items={items} base="/w" busy={busy} run={run} reload={reload} />}
     </div>
   );
 }

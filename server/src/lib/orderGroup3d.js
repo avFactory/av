@@ -1,12 +1,12 @@
 // الطلب متعدد المنتجات كوحدة واحدة: نقل كل بنوده للمرحلة التالية معاً،
 // ومرحلة 3D: موظف الـ3D يحدد لكل قطعة (تصميم / طباعة) وينقل الطلب بدون اعتماد المشرف (لا ذهب في المرحلة).
-import { bad, forbidden, notFound } from './http.js';
+import { bad, conflict, forbidden, notFound } from './http.js';
 import { has } from './auth.js';
 import { is3D } from './internalImages.js';
 import * as prod from './production.js';
 import { audit } from './audit.js';
 import * as ledger from './ledger.js';
-import { groupInfo, newGroupNo, nextItemNo } from './orderGroups.js';
+import { newGroupNo } from './orderGroups.js';
 
 /** هل يستطيع المستخدم نقل بند في هذه المرحلة؟ صلاحية نقل المراحل، أو موظف 3D في مرحلة التصميم (بدون ذهب) */
 export function canMove(req, stage) {
@@ -57,54 +57,56 @@ export async function set3d(db, req, orderId, body) {
   await db.query('update orders set needs_3d_design=$2, needs_3d_print=$3, d3_checked_at=now(), d3_checked_by=$4, updated_at=now() where id=$1', [o.id, design, print, req.user.id]);
   const what = [design && 'تصميم', print && 'طباعة'].filter(Boolean).join(' و') || 'لا يحتاج تصميم أو طباعة';
   await prod.logStage(db, o.id, o.current_stage_id, 'note', req.user.id, `3D: ${what}`, false, req.user.role_code === 'worker' ? req.user.id : null);
-  // لا يحتاج تصميماً ولا طباعة وهو في مرحلة 3D: يُفصل عن طلبه برقم/باركود جديد وينتقل للمرحلة التالية
-  if (design === false && print === false && o.kind === 'design') return { ok: true, ...(await splitNo3d(db, req, o.id)) };
   return { ok: true };
 }
 
 /**
- * منتج لا يحتاج 3D: إن كان في طلب متعدد المنتجات وبقية المنتجات لم تُحدد كلها «لا يحتاج» يُفصل بطلب جديد
- * (رقم وباركود جديدان، وتتجمع فيه كل منتجات نفس الطلب التي لا تحتاج 3D)، ثم ينتقل للمرحلة التالية.
- * الطلب المكوّن من منتج واحد، أو الذي كل منتجاته لا تحتاج 3D، ينتقل كما هو بدون فصل.
+ * فصل الطلب جذرياً بعد تحديد 3D لكل منتجاته: باركودان —
+ * المنتجات التي لا تحتاج تصميماً ولا طباعة تنتقل لطلب جديد (رقم وباركود جديد)،
+ * والتي تحتاج تصميماً أو طباعة تبقى برقم الطلب الأصلي.
+ * إن كان الطلب في مرحلة 3D تنتقل المنتجات التي لا تحتاج للمرحلة التالية مباشرة.
  */
-async function splitNo3d(db, req, orderId) {
-  let o = await prod.lockOrder(db, orderId);
-  if (o.status !== 'in_production') return {};
-  const fromStage = o.current_stage_id;
-  const move = async (x) => {
-    await prod.advance(db, x, req.user.id, { force: !!x.design_approval_required, reason: 'لا يحتاج تصميماً أو طباعة 3D' });
-  };
-  const others = o.cart_ref ? (await db.query(`select id, needs_3d_design, needs_3d_print, d3_checked_at, current_stage_id from orders
-      where cart_ref=$1 and id<>$2 and status not in ('cancelled','rejected') order by id`, [o.cart_ref, o.id])).rows : [];
-  const allNone = others.every((x) => x.d3_checked_at && !x.needs_3d_design && !x.needs_3d_print);
-  if (!others.length || allNone) {
-    // كل الطلب لا يحتاج 3D: ينتقل كاملاً (البنود الموجودة في نفس المرحلة) بنفس رقمه
-    const ids = [o.id, ...others.filter((x) => x.current_stage_id === fromStage).map((x) => x.id)];
-    for (const id of ids) await move(await prod.lockOrder(db, id));
-    return { moved: ids.length };
+export async function split3d(db, req, orderId) {
+  if (!is3D(req.user) && !has(req, 'orders.advance')) throw forbidden('لفريق 3D أو المشرف');
+  const ref0 = (await db.query('select id, cart_ref from orders where id=$1', [orderId])).rows[0];
+  if (!ref0) throw notFound('الطلب غير موجود');
+  if (!ref0.cart_ref) throw bad('الطلب منتج واحد — لا يحتاج فصل');
+  const parent = ref0.cart_ref;
+  const items = (await db.query(`select o.id, o.order_no, o.product_type, o.title, o.needs_3d_design, o.needs_3d_print, o.d3_checked_at, o.current_stage_id, s.kind as stage_kind
+      from orders o left join stages s on s.id=o.current_stage_id where o.cart_ref=$1 and o.status not in ('cancelled','rejected') order by o.id for update of o`, [parent])).rows;
+  const unchecked = items.filter((x) => !x.d3_checked_at);
+  if (unchecked.length) throw bad(`حدد أولاً لكل منتج: تصميم / طباعة / لا يحتاج — باقي ${unchecked.length} منتج بدون تحديد`);
+  const none = items.filter((x) => !x.needs_3d_design && !x.needs_3d_print);
+  const needs = items.filter((x) => x.needs_3d_design || x.needs_3d_print);
+  if (!none.length || !needs.length) throw bad(none.length ? 'كل المنتجات لا تحتاج تصميماً أو طباعة — لا حاجة للفصل' : 'كل المنتجات تحتاج تصميماً أو طباعة — لا حاجة للفصل');
+  const ids = items.map((x) => x.id);
+  if ((await db.query("select 1 from custodies where order_id = any($1::int[]) and status in ('open','under_review') limit 1", [ids])).rowCount)
+    throw conflict('الطلب لدى عامل الآن — استلمه أولاً ثم افصله');
+  // ذهب الطلب (على البند القائد) يبقى مع الجزء الذي يحتاج 3D (يبقى برقم الطلب الأصلي)
+  const keepLead = needs[0].id;
+  for (const x of none) {
+    const bals = (await db.query("select material_id, balance::text from gold_balances where loc_type='order' and loc_ref=$1 and balance > 0", [x.id])).rows;
+    for (const b of bals) await ledger.post(db, { kind: 'group_merge', material_id: b.material_id, weight: b.balance, from: ['order', x.id], to: ['order', keepLead], order_id: keepLead, reason: `فصل الطلب: ذهب ${x.order_no} يبقى مع الطلب الأصلي`, user_id: req.user.id });
   }
-  const parent = o.cart_ref, oldNo = o.order_no;
-  // ذهب الطلب على البند القائد: إن كان هو المفصول ينتقل ذهبه لبقية الطلب
-  const g = await groupInfo(db, o.id);
-  if (g?.isGroup && g.lead === o.id) {
-    const bals = (await db.query("select material_id, balance::text from gold_balances where loc_type='order' and loc_ref=$1 and balance > 0", [o.id])).rows;
-    const nextLead = others[0].id;
-    for (const b of bals) await ledger.post(db, { kind: 'group_merge', material_id: b.material_id, weight: b.balance, from: ['order', o.id], to: ['order', nextLead], order_id: nextLead, reason: `فصل ${o.order_no} (لا يحتاج 3D): ذهبه لبقية الطلب`, user_id: req.user.id });
+  const ref = await newGroupNo(db);
+  const out = [];
+  for (const [i, x] of none.entries()) {
+    const no = `${ref}-${i + 1}`;
+    await db.query('update orders set cart_ref=$2, order_no=$3, split_from=$4, updated_at=now() where id=$1', [x.id, ref, no, parent]);
+    await prod.logStage(db, x.id, x.current_stage_id, 'note', req.user.id, `فُصل من الطلب ${parent} (${x.order_no}) إلى ${no} — لا يحتاج تصميماً أو طباعة`, true);
+    out.push({ id: x.id, from: x.order_no, order_no: no });
   }
-  // طلب الفصل المفتوح لنفس الطلب (لم يُسلَّم لعامل بعد) أو طلب جديد
-  const target = (await db.query(`select o2.cart_ref from orders o2 where o2.split_from=$1 and o2.status='in_production' and o2.cart_ref is not null
-      and not exists (select 1 from custodies c join orders x on x.id=c.order_id where x.cart_ref=o2.cart_ref and c.status in ('open','under_review'))
-      order by o2.id desc limit 1`, [parent])).rows[0];
-  const ref = target?.cart_ref || await newGroupNo(db);
-  const no = await nextItemNo(db, ref, 1);
-  await db.query('update orders set cart_ref=$2, order_no=$3, split_from=$4, updated_at=now() where id=$1', [o.id, ref, no, parent]);
-  await prod.logStage(db, o.id, fromStage, 'note', req.user.id, `فُصل من الطلب ${parent} (${o.order_no}) برقم جديد ${no} — لا يحتاج 3D`, true);
-  const lead = others[0].id;
-  await prod.logStage(db, lead, fromStage, 'note', req.user.id, `فُصل المنتج ${o.order_no} (${o.product_type || o.title}) إلى الطلب ${ref} — لا يحتاج 3D`, false);
-  o = await prod.lockOrder(db, o.id);
-  await move(o);
-  await audit(db, req, 'order.split_no3d', 'order', o.id, { from: parent, old_no: oldNo, new_ref: ref, new_no: no });
-  return { split: { id: o.id, order_no: no, cart_ref: ref } };
+  // في مرحلة 3D: الجزء الذي لا يحتاج ينتقل للمرحلة التالية
+  let moved = 0;
+  for (const x of none) {
+    if (x.stage_kind !== 'design') continue;
+    const o = await prod.lockOrder(db, x.id);
+    await prod.advance(db, o, req.user.id, { force: !!o.design_approval_required, reason: 'لا يحتاج تصميماً أو طباعة 3D' });
+    moved++;
+  }
+  await prod.logStage(db, keepLead, null, 'note', req.user.id, `فصل الطلب: ${none.length} منتج لا يحتاج 3D انتقل للطلب ${ref}، وبقي ${needs.length} يحتاج تصميماً أو طباعة`, false);
+  await audit(db, req, 'order.split_3d', 'order', keepLead, { parent, new_ref: ref, moved_items: out, kept: needs.map((x) => x.order_no) });
+  return { ok: true, new_ref: ref, new_first_id: none[0].id, kept_ref: parent, none: none.length, needs: needs.length, moved };
 }
 
 /** طابور مرحلة 3D: الطلبات (مجمعة) الموجودة في مرحلة التصميم */

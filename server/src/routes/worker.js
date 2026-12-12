@@ -10,7 +10,7 @@ import { advance, lockOrder, logStage } from '../lib/production.js';
 import { audit } from '../lib/audit.js';
 import { orderThumb } from '../lib/orderThumb.js';
 import { is3D, addInternalImages } from '../lib/internalImages.js';
-import { advanceGroup, set3d, queue3d, d3List, d3Done, setPriority } from '../lib/orderGroup3d.js';
+import { advanceGroup, set3d, split3d, queue3d, d3List, d3Done, setPriority } from '../lib/orderGroup3d.js';
 import { checkAckWeight, workerCloseStage } from '../lib/workerClose.js';
 import { createReturnRequest, cancelReturnRequest } from '../lib/partialReturn.js';
 import { createTransfer, acceptTransfer, rejectTransfer, cancelTransfer, transferCols } from '../lib/transfer.js';
@@ -263,6 +263,10 @@ r.post('/orders/:id/priority', async (req, res) => {
 r.post('/orders/:id/3d-done', async (req, res) => {
   res.json(await tx((db) => d3Done(db, req, int(req.params.id), req.body)));
 });
+r.post('/orders/:id/split-3d', async (req, res) => {
+  res.json(await tx((db) => split3d(db, req, int(req.params.id))));
+});
+
 r.post('/orders/:id/3d', async (req, res) => {
   if (!is3D(req.user)) throw forbidden('لفريق 3D فقط');
   res.json(await tx((db) => set3d(db, req, int(req.params.id), req.body)));
