@@ -11,6 +11,7 @@ import PartialReturnModal from '../../components/PartialReturn.jsx';
 import AddOrderItem from '../../components/AddOrderItem.jsx';
 import { Split3D } from '../../components/Items3D.jsx';
 import ChangeCustomer from '../../components/ChangeCustomer.jsx';
+import { OrderPreviewModal } from '../../components/OrderPreview.jsx';
 import { PriorityBadge, PriorityChips } from '../../components/Priority.jsx';
 
 /** رابط تتبع عام للطلب (عرض فقط بدون تسجيل دخول): نسخ أو إرسال واتساب */
@@ -97,6 +98,7 @@ export default function OrderDetail() {
   return (
     <Page title={<span>{o.order_no} <StatusBadge map={STATUS} value={o.status} /></span>} subtitle={`${o.title}${o.shop_name ? ' · ' + o.shop_name + (o.branch_name ? ' — ' + o.branch_name : '') : ' · طلب داخلي'}`} back="/orders"
       actions={<>
+        <Btn kind="ghost" onClick={() => setModal('preview')}>👁 استعراض</Btn>
         <PrintLabelsBtn ids={[o.id]} />
         <TrackLinkBtn o={o} />
         {o.status === 'pending_review' && can('orders.quote') && o.source === 'store_custom' && <Btn onClick={() => open('quote', { labor_method: suggestedLabor?.method || 'per_gram', labor_rate: suggestedLabor?.rate || '', approx_weight: o.approx_weight || '', due_date: o.due_date?.slice(0, 10) || '' })}>إرسال عرض أجور</Btn>}
@@ -107,6 +109,7 @@ export default function OrderDetail() {
         {!['delivered', 'cancelled', 'rejected'].includes(o.status) && can('orders.manage') && <Btn kind="ghost" onClick={() => setModal('add-item')}>+ إضافة منتج</Btn>}
         {!['delivered', 'cancelled', 'rejected'].includes(o.status) && can('orders.manage') && <Btn kind="ghost" onClick={() => setModal('cancel')}>إلغاء</Btn>}
       </>}>
+      {modal === 'preview' && <OrderPreviewModal id={o.id} onClose={() => setModal(null)} />}
       {modal === 'customer' && <ChangeCustomer o={o} onClose={() => setModal(null)} onDone={() => reload()} />}
       {modal === 'add-item' && <AddOrderItem o={o} onClose={() => setModal(null)} onDone={() => reload()} />}
       {(siblings.length > 1 || (['pending_review', 'quoted'].includes(o.status) && o.quantity > 1 && can('orders.manage'))) && (
