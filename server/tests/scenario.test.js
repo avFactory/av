@@ -131,12 +131,7 @@ test('1-16) السيناريو الكامل: من الطلب حتى التسلي
   await cust.post(`/api/store/orders/${ids.order}/quote`, { decision: 'accept' });
   let o = await orderOf(ids.order);
   assert.equal(o.status, 'in_production');
-  assert.equal(o.stage_name, 'استلام الطلب');
-
-  // مراحل ما قبل الذهب: استلام -> مراجعة -> تصميم 3D
-  await sup.post(`/api/orders/${ids.order}/advance`);
-  await sup.post(`/api/orders/${ids.order}/advance`);
-  o = await orderOf(ids.order);
+  // أول مرحلة: التصميم 3D، ثم استلام الطلب -> مراجعة -> اعتماد التصميم
   assert.equal(o.stage_name, 'التصميم 3D');
   // لا يمكن الصب قبل اعتماد التصميم
   const early = await sup.req('POST', '/api/sup/issue', { worker_id: ids.w1, items: [{ order_id: ids.order, weight: '10', stage_id: await stageId('casting') }] });
@@ -149,6 +144,10 @@ test('1-16) السيناريو الكامل: من الطلب حتى التسلي
   const files = (await admin.get(`/api/orders/${ids.order}`)).files.filter((f) => f.kind === 'design');
   await admin.post(`/api/orders/${ids.order}/design/send`, { file_ids: files.map((f) => f.id), message: 'يرجى الاعتماد' });
   await w1.post(`/api/w/orders/${ids.order}/finish`);
+  o = await orderOf(ids.order);
+  assert.equal(o.stage_name, 'استلام الطلب');
+  await sup.post(`/api/orders/${ids.order}/advance`);
+  await sup.post(`/api/orders/${ids.order}/advance`);
   o = await orderOf(ids.order);
   assert.equal(o.stage_name, 'اعتماد التصميم من العميل');
   const blockedAdv = await sup.req('POST', `/api/orders/${ids.order}/advance`);

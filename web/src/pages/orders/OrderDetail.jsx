@@ -356,7 +356,7 @@ function OrderItems({ o, siblings, canManage, busy, onSplit, onStartAll, canMove
     const next = { needs_design: x.needs_3d_design, needs_print: x.needs_3d_print, [k]: !(k === 'needs_design' ? x.needs_3d_design : x.needs_3d_print) };
     await api.post(`/orders/${x.id}/3d`, next); reload();
   });
-  const markNone = (x) => run(async () => { await api.post(`/orders/${x.id}/3d`, { needs_design: false, needs_print: false }); reload(); });
+  const markNone = (x) => run(async () => { const r = await api.post(`/orders/${x.id}/3d`, { needs_design: false, needs_print: false }); reload(); if (r?.split) showAlert(`فُصل المنتج من الطلب برقم وباركود جديد ${r.split.order_no} وانتقل للمرحلة التالية (لا يحتاج 3D)`); });
   // حذف منتج من الطلب (يبقى منتج واحد على الأقل)
   const [rm, setRm] = useState(null);
   const live = list.filter((x) => !['cancelled', 'rejected'].includes(x.status));

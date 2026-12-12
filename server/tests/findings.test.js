@@ -175,16 +175,23 @@ test('مرحلة 3D: تحديد التصميم/الطباعة لكل قطعة و
   assert.ok(q.some((x) => x.id === a.id) && q.some((x) => x.id === b.id));
   assert.equal((await tw('GET', '/w/3d')).status, 403);
   assert.equal((await d3('POST', `/w/orders/${a.id}/3d`, { needs_design: true, needs_print: true })).status, 200);
-  assert.equal((await d3('POST', `/w/orders/${b.id}/3d`, { needs_design: false, needs_print: false })).status, 200);
+  // «لا يحتاج»: يُفصل برقم وباركود جديد وينتقل للمرحلة الثانية، والباقي يبقى في 3D
+  const nb = await d3('POST', `/w/orders/${b.id}/3d`, { needs_design: false, needs_print: false });
+  assert.equal(nb.status, 200, JSON.stringify(nb.data));
+  assert.ok(nb.data.split, 'فُصل');
+  const bRow = (await pool.query('select cart_ref, order_no, split_from from orders where id=$1', [b.id])).rows[0];
+  assert.notEqual(bRow.cart_ref, 'ORD-2026-555555');
+  assert.deepEqual([bRow.order_no, bRow.split_from], [`${bRow.cart_ref}-1`, 'ORD-2026-555555']);
+  assert.equal(await stageOf(b.id), 'intake', 'المرحلة الثانية بعد 3D');
   const fl = (await pool.query('select needs_3d_design, needs_3d_print from orders where id=$1', [a.id])).rows[0];
   assert.deepEqual([fl.needs_3d_design, fl.needs_3d_print], [true, true]);
+  assert.equal(await stageOf(a.id), 'design3d', 'الذي يحتاج تصميماً باقٍ');
   assert.equal((await tw('POST', `/w/orders/${a.id}/group-advance`)).status, 403, 'غير 3D');
-  // موظف 3D ينقل الطلب كاملاً بدون اعتماد المشرف
+  // موظف 3D ينقل الطلب بدون اعتماد المشرف
   const mv = await d3('POST', `/w/orders/${a.id}/group-advance`);
   assert.equal(mv.status, 200, JSON.stringify(mv.data));
-  assert.equal(mv.data.moved.length, 2);
+  assert.equal(mv.data.moved.length, 1);
   assert.notEqual(await stageOf(a.id), 'design3d');
-  assert.equal(await stageOf(a.id), await stageOf(b.id));
   // خارج مرحلة 3D لا يستطيع النقل
   assert.equal((await d3('POST', `/w/orders/${a.id}/group-advance`)).status, 403);
 });
@@ -1265,4 +1272,34 @@ test('تعديل عميل الطلب: يُطبق على كل منتجات الط
   const blk = await call('POST', `/orders/${a.id}/customer`, { customer_id: c2 });
   assert.equal(blk.status, 409);
   assert.match(blk.data.error, /ذهب مستلم من العميل/);
+});
+
+test('3D أول مرحلة: «لا يحتاج» يفصل المنتج بباركود جديد (وتتجمع منتجات نفس الطلب فيه) وينتقل للمرحلة الثانية', async () => {
+  const mat = (await pool.query("select id from materials where metal='gold' and karat=21 and active")).rows[0].id;
+  await call('POST', '/inventory/gold/in', { material_id: mat, weight: '50', note: 'رصيد' });
+  const code = async (id) => (await pool.query('select s.code, s.kind from orders o join stages s on s.id=o.current_stage_id where o.id=$1', [id])).rows[0];
+  const m = await call('POST', '/orders/multi', { items: ['خاتم', 'عقد', 'حلق'].map((t) => ({ title: t, product_type: t, karat: 21 })) });
+  const [a, b, c] = m.data.orders;
+  assert.equal((await code(a.id)).kind, 'design', 'الطلب يبدأ بمرحلة 3D');
+  assert.equal((await call('POST', `/orders/${a.id}/allocate`, { weight: '5' })).status, 200);
+  // البند القائد لا يحتاج: يُفصل وذهبه يبقى مع بقية الطلب
+  const r1 = await call('POST', `/orders/${a.id}/3d`, { needs_design: false, needs_print: false });
+  assert.equal(r1.status, 200, JSON.stringify(r1.data));
+  const ref = r1.data.split.cart_ref;
+  assert.equal(r1.data.split.order_no, `${ref}-1`);
+  assert.equal(await bal('order', a.id, mat), 0);
+  assert.equal(await bal('order', b.id, mat), 5, 'الذهب للبند القائد الجديد');
+  assert.equal((await code(a.id)).code, 'intake');
+  // منتج ثانٍ لا يحتاج: ينضم لنفس الطلب الجديد
+  const r2 = await call('POST', `/orders/${c.id}/3d`, { needs_design: false, needs_print: false });
+  assert.deepEqual([r2.data.split.cart_ref, r2.data.split.order_no], [ref, `${ref}-2`]);
+  const d = (await call('GET', `/orders/${a.id}`)).data;
+  assert.deepEqual(d.siblings.map((x) => x.id).sort(), [a.id, c.id].sort(), 'الطلب الجديد فيه المنتجان');
+  assert.equal((await code(b.id)).kind, 'design', 'المحتاج 3D باقٍ في طلبه الأصلي');
+  // طلب منتج واحد لا يحتاج: ينتقل بنفس رقمه بدون فصل
+  const s = (await call('POST', '/orders', { title: 'سوار', product_type: 'سوار', karat: 21 })).data;
+  const r3 = await call('POST', `/orders/${s.id}/3d`, { needs_design: false, needs_print: false });
+  assert.equal(r3.data.split, undefined);
+  const so = (await pool.query('select order_no, cart_ref from orders where id=$1', [s.id])).rows[0];
+  assert.deepEqual([so.order_no, so.cart_ref, (await code(s.id)).code], [s.order_no, null, 'intake']);
 });

@@ -10,6 +10,8 @@ import { printLabels } from '../../components/PrintLabelsBtn.jsx';
  * طابور مرحلة 3D (لفريق 3D): كل طلب بمنتجاته، ولكل قطعة: تحتاج تصميم / طباعة / لا تحتاج،
  * ثم نقل الطلب كاملاً للمرحلة التالية بدون اعتماد المشرف (لا ذهب في هذه المرحلة).
  */
+const splitMsg = (r) => (r?.split ? showAlert(`فُصل المنتج من الطلب برقم وباركود جديد ${r.split.order_no} وانتقل للمرحلة التالية (لا يحتاج 3D)`) : null);
+
 export default function Queue3d() {
   const { data, reload } = useFetch('/w/3d', { live: ['orders'] });
   const [run, busy] = useAction();
@@ -24,7 +26,7 @@ export default function Queue3d() {
   const mark = (x, body) => {
     const toDesign = body.needs_design && !x.needs_3d_design;
     const toPrint = body.needs_print && !x.needs_3d_print;
-    return run(async () => { await api.post(`/w/orders/${x.id}/3d`, body); reload(); },
+    return run(async () => { const r = await api.post(`/w/orders/${x.id}/3d`, body); reload(); splitMsg(r); },
       toDesign ? 'أُضيف المنتج لصفحة التصاميم' : toPrint ? 'أُضيف المنتج لصفحة الطباعة' : undefined);
   };
   const move = async (g) => {

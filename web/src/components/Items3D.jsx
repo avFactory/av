@@ -15,7 +15,7 @@ const KIND = { model3d: '3D', design: 'تصميم', reference: 'مرجع', inter
  */
 export default function Items3D({ items, reload, canMoveAll, firstId }) {
   const [run, busy] = useAction();
-  const mark = (x, body) => run(async () => { await api.post(`/w/orders/${x.id}/3d`, body); reload(); });
+  const mark = (x, body) => run(async () => { const r = await api.post(`/w/orders/${x.id}/3d`, body); reload(); if (r?.split) showAlert(`فُصل المنتج من الطلب برقم وباركود جديد ${r.split.order_no} وانتقل للمرحلة التالية (لا يحتاج 3D)`); });
   const move = () => run(async () => {
     const r = await api.post(`/w/orders/${firstId}/group-advance`);
     reload();
