@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { workerLossRows, monthTotals, monthStart, heldLossSummary } from '../lib/workerLoss.js';
 import { pool, tx, many, one } from '../db.js';
+import { normalizeScan } from '../lib/shortName.js';
 import { requirePerm } from '../lib/auth.js';
 import { bad, conflict, forbidden, notFound, int, str, weight as W } from '../lib/http.js';
 import { notifyPerm, resolveNotifs } from '../lib/notify.js';
@@ -24,10 +25,11 @@ async function myCustody(db, req, id, lock = false) {
   return c;
 }
 
-async function canSeeOrder(db, req, orderId) {
+async function canSeeOrder(db, req, orderId, { read = false } = {}) {
   const o = (await db.query('select * from orders where id=$1', [orderId])).rows[0];
   if (!o) throw notFound('الطلب غير موجود');
-  if (o.assigned_worker_id === req.user.id || is3D(req.user)) return o;
+  // العرض فقط: أي عامل يمسح QR الطلب يرى بياناته حتى لو لم يُسند إليه
+  if (read || o.assigned_worker_id === req.user.id || is3D(req.user)) return o;
   // أي بند من نفس الطلب مسند للعامل أو لديه عهدة عليه ← يرى الطلب كاملاً
   const c = await db.query(`select 1 from orders x where (x.id=$1 or (x.cart_ref is not null and x.cart_ref = $3))
       and (x.assigned_worker_id=$2 or exists (select 1 from custodies k where k.order_id=x.id and k.worker_id=$2 and k.status <> 'reversed')) limit 1`, [orderId, req.user.id, o.cart_ref]);
@@ -59,8 +61,25 @@ r.get('/tasks', async (req, res) => {
   res.json({ custodies, tasks });
 });
 
+/** مسح QR من العامل: يحدد الطلب (أي طلب) ويفتح عهدته عليه إن وُجدت */
+r.get('/lookup', async (req, res) => {
+  const raw = normalizeScan(req.query.code);
+  if (!raw) throw bad('امسح الرمز أو أدخل رقم الطلب');
+  const code = raw.includes('/') ? raw.split('/').pop() : raw;
+  const hit = await one(`select o.id, o.cart_ref from orders o
+    where o.qr_token=lower($1) or upper(o.order_no)=upper($1) or upper(o.cart_ref)=upper($1)
+      or (length($1) >= 10 and (regexp_replace(o.order_no, '[^0-9]', '', 'g')=$1 or regexp_replace(o.cart_ref, '[^0-9]', '', 'g')=$1))
+      or o.order_no ilike '%-' || lpad($1, 6, '0')
+    order by (o.qr_token=lower($1) or upper(o.order_no)=upper($1)) desc, (o.assigned_worker_id=$2) desc, (o.status in ('delivered','cancelled','rejected')) asc, o.order_no
+    limit 1`, [code, req.user.id]);
+  if (!hit) throw notFound('لم يتم العثور على الطلب');
+  const c = await one(`select c.id from custodies c join orders o on o.id=c.order_id
+    where c.worker_id=$1 and c.status in ('open','under_review') and (o.id=$2 or ($3::text is not null and o.cart_ref=$3)) order by c.id desc limit 1`, [req.user.id, hit.id, hit.cart_ref]);
+  res.json({ order_id: hit.id, custody_id: c?.id || null });
+});
+
 r.get('/orders/:id', async (req, res) => {
-  const o = await canSeeOrder(pool, req, int(req.params.id));
+  const o = await canSeeOrder(pool, req, int(req.params.id), { read: true });
   // صور الطلب (التصميم والمرجع…) ثم صور المنتج إن كان الطلب من منتج في المتجر
   const files = await many(`select * from (
       select id::text as id, kind, path, original_name, mime, created_at, 0 as src, id as n from order_files where order_id=$1

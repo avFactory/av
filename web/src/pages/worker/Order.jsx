@@ -35,6 +35,7 @@ export default function WOrder() {
   return (
     <div className="wk-body">
       <Link to="/w" className="back">{isRtl() ? '→' : '←'} {t('مهامي')}</Link>
+      {!o.assigned_to_me && !items3d && !(data.custodies || []).length && <div className="alert alert-info small mb-0">👁 {t('عرض فقط — هذا الطلب غير مسند إليك')}</div>}
       <Card title={o.order_no}>
         {files.find((f) => f.mime?.startsWith('image')) && (() => { const im = files.find((f) => f.mime?.startsWith('image')); return <FileLink path={im.path} image className="wk-hero-img"><img src={fileUrl(im.path, 800)} alt={o.title} /></FileLink>; })()}
         <Kv items={[[t('الوصف'), o.title], [t('المرحلة'), t(o.stage?.name)], [t('المادة'), tMat(o.material)], o.color && [t('اللون'), t(COLORS[o.color] || o.color)], [t('الكمية'), o.quantity], [t('المقاس'), o.size], [t('الوزن التقريبي'), o.approx_weight], ...stoneItems(o), [t('ملاحظات'), o.notes]]} />

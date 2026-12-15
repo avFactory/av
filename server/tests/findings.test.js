@@ -961,7 +961,14 @@ test('فريق 3D: أي طلب يعرض كل منتجاته بكل صورها، 
   // غير فريق 3D
   const fd2 = new FormData(); fd2.append('files', new Blob([PNG], { type: 'image/png' }), 'x.png');
   assert.equal((await tw('POST', `/w/orders/${b.id}/3d-files`, null, fd2)).status, 403);
-  assert.equal((await tw('GET', `/w/orders/${a.id}`)).status, 403);
+  // أي عامل يمسح QR يرى بيانات الطلب (عرض فقط) بدون صور 3D الداخلية، ولا يعدّل عليه
+  const view = await tw('GET', `/w/orders/${a.id}`);
+  assert.equal(view.status, 200, JSON.stringify(view.data));
+  assert.equal(view.data.items3d, null, 'بدون أدوات 3D');
+  assert.equal(view.data.order.assigned_to_me, false);
+  assert.equal((await tw('POST', `/w/orders/${a.id}/note`, { note: 'x' })).status, 403, 'لا ملاحظات على طلب غير مسند');
+  const lk = await tw('GET', `/w/lookup?code=${encodeURIComponent((await pool.query('select order_no from orders where id=$1', [a.id])).rows[0].order_no)}`);
+  assert.deepEqual([lk.status, lk.data.order_id, lk.data.custody_id], [200, a.id, null], 'المسح يفتح الطلب');
   void mat;
 });
 

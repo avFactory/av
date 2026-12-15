@@ -4,17 +4,15 @@ import { api } from '../../api.js';
 import { ScanInput, useToast } from '../../ui.jsx';
 import { t } from '../../i18n.js';
 
-/** العامل يمسح QR لرؤية مهمته (الخادم يرفض الطلبات غير المسندة إليه) */
+/** العامل يمسح QR أي طلب: يفتح عهدته عليه إن وُجدت، وإلا يعرض بيانات الطلب (عرض فقط) */
 export default function WScan() {
   const nav = useNavigate();
   const toast = useToast();
   const scan = async (code) => {
     try {
-      const o = await api.get(`/sup/lookup?code=${encodeURIComponent(code)}`);
-      const t = await api.get('/w/tasks');
-      const ids = [o.id, ...(o.group || []).map((g) => g.id)];
-      const c = t.custodies.find((x) => ids.includes(x.order_id));
-      nav(c ? `/w/custody/${c.id}` : `/w/orders/${o.id}`);
+      // أي طلب: عهدتي عليه إن وُجدت، وإلا بيانات الطلب (للعرض) حتى لو لم يُسند إلي
+      const r = await api.get(`/w/lookup?code=${encodeURIComponent(code)}`);
+      nav(r.custody_id ? `/w/custody/${r.custody_id}` : `/w/orders/${r.order_id}`);
     } catch (e) { toast(e.message, 'bad'); }
   };
   const [sp] = useSearchParams();
