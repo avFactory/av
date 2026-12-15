@@ -69,7 +69,7 @@ r.get('/files/*filepath', async (req, res) => {
   if (!req.user) throw new HttpError(401, 'يجب تسجيل الدخول');
   const u = req.user;
   let allowed = false;
-  const of = await one('select o.customer_id, o.assigned_worker_id, f.customer_visible, f.order_id from order_files f join orders o on o.id=f.order_id where f.path=$1 limit 1', [rel]);
+  const of = await one('select o.customer_id, o.assigned_worker_id, f.customer_visible, f.order_id, f.kind from order_files f join orders o on o.id=f.order_id where f.path=$1 limit 1', [rel]);
   const pm = await one('select 1 from product_media where path=$1 limit 1', [rel]);
   if (pm) allowed = true; // صور المنتجات لأي مستخدم مسجل (موظف أو محل)
   else if (of) {
@@ -78,7 +78,8 @@ r.get('/files/*filepath', async (req, res) => {
       // حساب الفرع يرى ملفات طلبات فرعه فقط
       if (allowed && u.branch_id) allowed = !!(await one('select 1 from orders where id=$1 and branch_id=$2', [of.order_id, u.branch_id]));
     }
-    else if (u.role_code === 'worker') allowed = of.assigned_worker_id === u.id || is3D(u) || !!(await one(`select 1 from orders x where (x.id=$1 or (x.cart_ref is not null and x.cart_ref = (select cart_ref from orders where id=$1)))
+    // العامل يرى صور أي طلب يمسحه (عرض فقط)، عدا الصور الداخلية لفريق 3D فهي للمسند إليه وفريق 3D
+    else if (u.role_code === 'worker') allowed = of.kind !== 'internal' || of.assigned_worker_id === u.id || is3D(u) || !!(await one(`select 1 from orders x where (x.id=$1 or (x.cart_ref is not null and x.cart_ref = (select cart_ref from orders where id=$1)))
       and (x.assigned_worker_id=$2 or exists (select 1 from custodies k where k.order_id=x.id and k.worker_id=$2)) limit 1`, [of.order_id, u.id]));
     else allowed = has(req, 'orders.view');
   } else if (rel.startsWith('signatures/')) {
