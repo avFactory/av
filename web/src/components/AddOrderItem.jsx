@@ -45,7 +45,7 @@ export default function AddOrderItem({ o, onClose, onDone }) {
         <Field label="المقاس"><Input value={it.size} onChange={(e) => set({ size: e.target.value })} /></Field>
       </div>
       <Field label="ملاحظات" className="mt"><Textarea value={it.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
-      <div className="mt"><FilePicker label="صور المنتج (مرجع للتصنيع — لا تظهر للعميل)" value={it.images} onChange={(v) => set({ images: v })} accept="image/*" max={20} globalPaste /></div>
+      <div className="mt"><FilePicker label="صور المنتج (مرجع للتصنيع — يراها العميل في طلبه)" value={it.images} onChange={(v) => set({ images: v })} accept="image/*" max={20} globalPaste /></div>
       <div className="hrow end mt"><Btn loading={busy} onClick={save}>إضافة المنتج للطلب</Btn></div>
     </Modal>
   );

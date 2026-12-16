@@ -19,6 +19,7 @@ import { applyDueDate, leadDays, orderCategory } from '../lib/leadTime.js';
 import { visibleTo } from '../lib/audience.js';
 import { getMinOrder } from '../lib/minOrder.js';
 import { listBranches, createBranch, updateBranch, assertMainAccount } from '../lib/branches.js';
+import { CUSTOMER_FILE } from '../lib/orderThumb.js';
 
 const r = Router();
 r.use(requirePerm('store.access'));
@@ -255,7 +256,7 @@ r.get('/orders', async (req, res) => {
   res.json(await many(`select o.id, o.order_no, o.title, case when o.stage_state='shortage' and o.status='in_production' then 'shortage' else o.status end as status, o.shortage_kind, o.shortage_from, o.quantity, o.due_date, o.created_at, o.design_status, o.labor_estimate::text, o.cart_ref,
       case when o.stage_state='shortage' then 'النواقص' else s.name end as stage_name, m.name || coalesce(' ' || case o.color when 'yellow' then 'أصفر' when 'white' then 'أبيض' when 'rose' then 'روز' end, '') as material_name, o.stage_seq, br.name as branch_name,
       (select count(*) from route_stages rs where rs.route_id=o.route_id)::int as total_stages,
-      (select f.path from order_files f where f.order_id=o.id and f.customer_visible and f.mime like 'image/%' order by f.id desc limit 1) as image,
+      (select f.path from order_files f where f.order_id=o.id and ${CUSTOMER_FILE()} and f.mime like 'image/%' order by f.customer_visible desc, f.id desc limit 1) as image,
       (select pm.path from product_media pm where pm.product_id=o.product_id order by pm.sort, pm.id limit 1) as product_image
     from orders o left join stages s on s.id=o.current_stage_id join materials m on m.id=o.material_id left join customer_branches br on br.id=o.branch_id
     where o.customer_id=$1 and ($2::int is null or o.branch_id=$2)
@@ -274,12 +275,12 @@ r.get('/orders/:id', async (req, res) => {
   const items = await many(`select o.id, o.order_no, o.title, o.product_type, o.quantity, o.size, case when o.stage_state='shortage' and o.status='in_production' then 'shortage' else o.status end as status, o.approx_weight::text, o.final_weight::text,
       m.karat, coalesce(o.color, m.color) as color, case when o.stage_state='shortage' then 'النواقص' else s.name end as stage_name,
       coalesce((select pm.path from product_media pm where pm.product_id=o.product_id and pm.kind='image' order by pm.sort, pm.id limit 1),
-               (select f.path from order_files f where f.order_id=o.id and f.customer_visible and f.mime like 'image/%' order by f.id limit 1)) as image
+               (select f.path from order_files f where f.order_id=o.id and ${CUSTOMER_FILE()} and f.mime like 'image/%' order by f.customer_visible desc, f.id limit 1)) as image
     from orders o join materials m on m.id=o.material_id left join stages s on s.id=o.current_stage_id
     where o.customer_id=$1 and ($2::int is null or o.branch_id=$2) and (o.id=$3 or ($4::text is not null and o.cart_ref=$4))
       and (o.id=$3 or not (o.status='cancelled' and o.production_started_at is null))
     order by o.id`, [req.user.customer_id, req.user.branch_id || null, o.id, o.cart_ref || null]);
-  const files = await many("select id, kind, path, original_name, mime from order_files where order_id=$1 and customer_visible order by id", [o.id]);
+  const files = await many(`select id, kind, path, original_name, mime from order_files f where order_id=$1 and ${CUSTOMER_FILE()} order by id`, [o.id]);
   const notes = await many("select note, created_at from order_stage_log where order_id=$1 and event='customer_note' order by id desc", [o.id]);
   const designs = await many('select id, file_ids, message, sent_at, status, customer_note, decided_at from design_reviews where order_id=$1 order by id desc', [o.id]);
   const invoices = await many(`select distinct i.id, i.invoice_no, i.total::text, i.invoice_type from invoice_lines l join invoices i on i.id=l.invoice_id where l.order_id=$1 or $1 = any(l.covers)`, [o.id]);

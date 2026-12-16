@@ -74,7 +74,7 @@ r.get('/files/*filepath', async (req, res) => {
   if (pm) allowed = true; // صور المنتجات لأي مستخدم مسجل (موظف أو محل)
   else if (of) {
     if (u.role_code === 'customer') {
-      allowed = of.customer_id === u.customer_id && of.customer_visible;
+      allowed = of.customer_id === u.customer_id && (of.customer_visible || ['reference', 'sketch'].includes(of.kind));
       // حساب الفرع يرى ملفات طلبات فرعه فقط
       if (allowed && u.branch_id) allowed = !!(await one('select 1 from orders where id=$1 and branch_id=$2', [of.order_id, u.branch_id]));
     }
