@@ -492,17 +492,89 @@ export function ThemeToggle({ light = false, className = '' }) {
 
 /** اختيار عدة ملفات بالتتابع (كل اختيار يُضاف للقائمة) مع معاينة وحذف */
 /** عرض الصورة مكبرة فوق الصفحة (للتأكد من تفاصيل المنتج) — إغلاق بالنقر أو Esc */
-export function Lightbox({ src, alt = '', onClose }) {
+/**
+ * عارض الصور: تكبير بإصبعين أو بالنقر المزدوج أو عجلة الفأرة، سحب الصورة المكبرة،
+ * التنقل بين صور الطلب (سحب يمين/يسار، الأسهم، لوحة المفاتيح) مع عداد، وفتح الأصل.
+ * images: قائمة روابط اختيارية للتنقل؛ src: الصورة المعروضة (null = مغلق).
+ */
+const isRtlPage = () => getComputedStyle(document.querySelector('#root') || document.body).direction === 'rtl';
+
+export function Lightbox({ src, images, alt = '', onClose }) {
+  const list = images?.length ? images : src ? [src] : [];
+  const [i, setI] = useState(0);
+  const [z, setZ] = useState({ s: 1, x: 0, y: 0 });
+  const pts = useRef(new Map());
+  const g = useRef(null);
+  const lastTap = useRef(0);
+  useEffect(() => { if (src) { const k = list.indexOf(src); setI(k >= 0 ? k : 0); setZ({ s: 1, x: 0, y: 0 }); } }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = list.length;
+  const go = (d) => { if (n > 1) { setI((k) => (k + d + n) % n); setZ({ s: 1, x: 0, y: 0 }); } };
+  const zoom = (f) => setZ((v) => { const s = Math.min(6, Math.max(1, v.s * f)); return s === 1 ? { s: 1, x: 0, y: 0 } : { ...v, s }; });
   useEffect(() => {
     if (!src) return undefined;
-    const h = (e) => { if (e.key === 'Escape') onClose(); };
+    const rtl = isRtlPage();
+    const h = (e) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft') go(rtl ? 1 : -1);
+      else if (e.key === 'ArrowRight') go(rtl ? -1 : 1);
+      else if (e.key === '+' || e.key === '=') zoom(1.4);
+      else if (e.key === '-') zoom(1 / 1.4);
+    };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, [src, onClose]);
-  if (!src) return null;
+    const ov = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', h); document.body.style.overflow = ov; };
+  }, [src, onClose, n]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!src || !n) return null;
+  const cur = list[Math.min(i, n - 1)];
+  const rtl = isRtlPage();
+  const dist = () => { const [a, b] = [...pts.current.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const down = (e) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 2) g.current = { pinch: dist(), s: z.s };
+    else if (pts.current.size === 1) {
+      g.current = { x0: e.clientX, y0: e.clientY, x: z.x, y: z.y, moved: false };
+      const now = Date.now();
+      if (now - lastTap.current < 300) { setZ((v) => (v.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 })); lastTap.current = 0; } else lastTap.current = now;
+    }
+  };
+  const move = (e) => {
+    if (!pts.current.has(e.pointerId)) return;
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const st = g.current; if (!st) return;
+    if (pts.current.size === 2 && st.pinch) { const s = Math.min(6, Math.max(1, st.s * dist() / st.pinch)); setZ((v) => (s === 1 ? { s: 1, x: 0, y: 0 } : { ...v, s })); return; }
+    const dx = e.clientX - st.x0, dy = e.clientY - st.y0;
+    if (Math.abs(dx) + Math.abs(dy) > 6) st.moved = true;
+    if (z.s > 1) setZ((v) => ({ ...v, x: st.x + dx, y: st.y + dy }));
+  };
+  const up = (e) => {
+    const st = g.current;
+    pts.current.delete(e.pointerId);
+    if (st && !st.pinch && z.s === 1 && st.moved) {
+      const dx = e.clientX - st.x0;
+      // السحب للتنقل: في الواجهة العربية السحب لليمين = التالية
+      if (Math.abs(dx) > 60) go((dx > 0) === isRtlPage() ? 1 : -1);
+    }
+    if (!pts.current.size) g.current = null;
+  };
+  const stop = (e) => e.stopPropagation();
   return createPortal(
     <div className="lightbox" role="dialog" aria-label="عرض الصورة" onClick={onClose}>
-      <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
+      <div className="lb-stage" onClick={stop} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onWheel={(e) => zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15)} onDoubleClick={(e) => e.preventDefault()}>
+        <img src={cur} alt={alt} draggable={false} style={{ transform: `translate(${z.x}px, ${z.y}px) scale(${z.s})`, cursor: z.s > 1 ? 'grab' : 'zoom-in' }} />
+      </div>
+      <div className="lb-bar" onClick={stop}>
+        <button type="button" aria-label="تصغير" onClick={() => zoom(1 / 1.4)} disabled={z.s <= 1}>−</button>
+        <button type="button" className="lb-pct" title="الحجم الأصلي" onClick={() => setZ({ s: 1, x: 0, y: 0 })}>{Math.round(z.s * 100)}%</button>
+        <button type="button" aria-label="تكبير" onClick={() => zoom(1.4)} disabled={z.s >= 6}>+</button>
+        {n > 1 && <span className="lb-count">{Math.min(i, n - 1) + 1} / {n}</span>}
+        <a href={cur.replace(/\?w=\d+$/, '')} target="_blank" rel="noreferrer" title="فتح الصورة الأصلية">⤢</a>
+      </div>
+      {n > 1 && <>
+        <button type="button" className="lb-nav lb-left" aria-label={rtl ? 'التالية' : 'السابقة'} onClick={(e) => { stop(e); go(rtl ? 1 : -1); }}>‹</button>
+        <button type="button" className="lb-nav lb-right" aria-label={rtl ? 'السابقة' : 'التالية'} onClick={(e) => { stop(e); go(rtl ? -1 : 1); }}>›</button>
+      </>}
       <button type="button" className="lightbox-x" aria-label="إغلاق" onClick={onClose}>×</button>
     </div>,
     document.body,
@@ -510,13 +582,13 @@ export function Lightbox({ src, alt = '', onClose }) {
 }
 
 /** صورة مصغرة تُكبَّر عند النقر */
-export function ZoomThumb({ src, full, className = '', alt = '' }) {
+export function ZoomThumb({ src, full, className = '', alt = '', gallery, style }) {
   const [open, setOpen] = useState(false);
   if (!src) return null;
   return (
     <>
-      <button type="button" className={`zoom-thumb ${className}`} title="اضغط لتكبير الصورة" onClick={(e) => { e.stopPropagation(); setOpen(true); }}><img src={src} alt={alt} /></button>
-      <Lightbox src={open ? full || src : null} alt={alt} onClose={() => setOpen(false)} />
+      <button type="button" className={`zoom-thumb ${className}`} style={style} title="اضغط لتكبير الصورة" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }}><img src={src} alt={alt} /></button>
+      <Lightbox src={open ? full || src : null} images={gallery} alt={alt} onClose={() => setOpen(false)} />
     </>
   );
 }
@@ -702,14 +774,14 @@ export function SearchSelect({ value, onChange, options = [], placeholder = 'ا�
  * رابط ملف/صورة: الصورة تُعرض مكبرة داخل الصفحة (بدون تبويب جديد — على الجوال قد يفتح التبويب الجديد خارج التطبيق بدون تسجيل الدخول)،
  * وبقية الملفات (PDF…) تفتح في تبويب جديد.
  */
-export function FileLink({ path, image, className, children, title, style }) {
+export function FileLink({ path, image, className, children, title, style, gallery }) {
   const [open, setOpen] = useState(false);
   const href = path ? `/api/files/${path}` : undefined;
   return (
     <>
-      <a href={href} target="_blank" rel="noreferrer" className={className} title={title} style={style}
+      <a href={href} target="_blank" rel="noreferrer" className={className} title={title || (image ? 'اضغط لتكبير الصورة' : undefined)} style={style}
         onClick={image ? (e) => { e.preventDefault(); setOpen(true); } : undefined}>{children}</a>
-      {image && <Lightbox src={open ? href : null} onClose={() => setOpen(false)} />}
+      {image && <Lightbox src={open ? href : null} images={gallery?.map((p) => `/api/files/${p}`)} onClose={() => setOpen(false)} />}
     </>
   );
 }

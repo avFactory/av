@@ -37,7 +37,7 @@ export default function WCustody() {
     <div className="wk-body">
       <Link to="/w" className="back">{isRtl() ? '→' : '←'} {t('مهامي')}</Link>
       <Card title={<span>{t(c.order_no)}</span>} actions={c.status === 'open' ? <Badge tone="gold">{t(WORK_STATE[c.work_state])}</Badge> : <StatusBadge map={CUSTODY_STATUS} value={c.status} />}>
-        {mainImg && <FileLink path={mainImg.path} image className="wk-hero-img"><img src={fileUrl(mainImg.path, 800)} alt={c.title} /></FileLink>}
+        {mainImg && <FileLink path={mainImg.path} image gallery={(od?.files || []).filter((f) => f.mime?.startsWith('image')).map((f) => f.path)} className="wk-hero-img"><img src={fileUrl(mainImg.path, 800)} alt={c.title} /></FileLink>}
         <Kv items={[[t('الوصف'), t(c.title)], [t('المرحلة الحالية'), t(c.stage_name)], [t('المادة'), tMat(c.material_name)], [t('الوزن المسلم لك'), <span dir="ltr">{fmtW(c.weight_issued)} {t('جم')}</span>],
           c.kind === 'general' && [t('نوع العهدة'), t('عهدة عامة (رصيد بدون طلب)')],
           c.kind !== 'general' && [t('عدد القطع'), c.pieces], [t('المقاس'), c.size], [t('تاريخ التسليم'), fmtDT(c.issued_at)], c.order_notes && [t('ملاحظات الطلب'), c.order_notes], od?.order?.color && [t('اللون'), t(COLORS[od.order.color] || od.order.color)], ...(od?.order ? stoneItems(od.order) : [])]} />
@@ -85,7 +85,7 @@ export default function WCustody() {
       )}
       {od?.files?.length > 0 && (
         <Card title={t('التصاميم والصور')}>
-          <div className="files">{od.files.map((f) => <FileLink key={f.id} path={f.path} image={f.mime?.startsWith('image')}>{f.mime?.startsWith('image') ? <img src={fileUrl(f.path, 400)} alt={f.original_name} /> : <div className="doc">{(f.original_name || '').split('.').pop()?.toUpperCase()}</div>}<span>{f.original_name}</span></FileLink>)}</div>
+          <div className="files">{od.files.map((f) => <FileLink key={f.id} path={f.path} image={f.mime?.startsWith('image')} gallery={od.files.filter((x) => x.mime?.startsWith('image')).map((x) => x.path)}>{f.mime?.startsWith('image') ? <img src={fileUrl(f.path, 400)} alt={f.original_name} /> : <div className="doc">{(f.original_name || '').split('.').pop()?.toUpperCase()}</div>}<span>{f.original_name}</span></FileLink>)}</div>
         </Card>
       )}
       {c.status === 'open' && !c.worker_ack_at && (

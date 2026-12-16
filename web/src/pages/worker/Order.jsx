@@ -18,6 +18,8 @@ export default function WOrder() {
   if (error) return <div className="wk-body"><ErrorBox error={error} /></div>;
   if (!data) return <Loader />;
   const { order: o, files, custodies, log, group, items3d } = data;
+  // كل صور الطلب: تُكبَّر بالنقر ويُتنقل بينها
+  const imgs = files.filter((f) => f.mime?.startsWith('image')).map((f) => f.path);
   const isDesign = o.stage?.kind === 'design';
   const upload = (fl) => run(async () => {
     const fd = new FormData();
@@ -37,12 +39,12 @@ export default function WOrder() {
       <Link to="/w" className="back">{isRtl() ? '→' : '←'} {t('مهامي')}</Link>
       {!o.assigned_to_me && !items3d && !(data.custodies || []).length && <div className="alert alert-info small mb-0">👁 {t('عرض فقط — هذا الطلب غير مسند إليك')}</div>}
       <Card title={o.order_no}>
-        {files.find((f) => f.mime?.startsWith('image')) && (() => { const im = files.find((f) => f.mime?.startsWith('image')); return <FileLink path={im.path} image className="wk-hero-img"><img src={fileUrl(im.path, 800)} alt={o.title} /></FileLink>; })()}
+        {imgs.length > 0 && <FileLink path={imgs[0]} image gallery={imgs} className="wk-hero-img"><img src={fileUrl(imgs[0], 800)} alt={o.title} />{imgs.length > 1 && <span className="wk-hero-n">🔍 {imgs.length}</span>}</FileLink>}
         <Kv items={[[t('الوصف'), o.title], [t('المرحلة'), t(o.stage?.name)], [t('المادة'), tMat(o.material)], o.color && [t('اللون'), t(COLORS[o.color] || o.color)], [t('الكمية'), o.quantity], [t('المقاس'), o.size], [t('الوزن التقريبي'), o.approx_weight], ...stoneItems(o), [t('ملاحظات'), o.notes]]} />
       </Card>
       {items3d ? <Items3D items={items3d} reload={reload} firstId={o.id} canMoveAll={o.stage?.kind === 'design' && !o.stage?.handles_gold} /> : <OrderGroupItems items={group} current={o.id} />}
       <Card title={t('الملفات والتصاميم')}>
-        <div className="files">{files.map((f) => <FileLink key={f.id} path={f.path} image={f.mime?.startsWith('image')}>{f.mime?.startsWith('image') ? <img src={fileUrl(f.path, 400)} alt="" /> : <div className="doc">{(f.original_name || '').split('.').pop()?.toUpperCase()}</div>}<span>{f.kind === 'internal' ? `🔒 ${t('داخلية')} · ` : ''}{f.original_name}</span></FileLink>)}</div>
+        <div className="files">{files.map((f) => <FileLink key={f.id} path={f.path} image={f.mime?.startsWith('image')} gallery={imgs}>{f.mime?.startsWith('image') ? <img src={fileUrl(f.path, 400)} alt="" /> : <div className="doc">{(f.original_name || '').split('.').pop()?.toUpperCase()}</div>}<span>{f.kind === 'internal' ? `🔒 ${t('داخلية')} · ` : ''}{f.original_name}</span></FileLink>)}</div>
         {o.assigned_to_me && <label className="btn btn-outline-secondary mt">{t(isDesign ? 'رفع ملفات التصميم (صور / 3D)' : 'رفع صور التنفيذ')}<input type="file" multiple hidden onChange={(e) => e.target.files.length && upload(e.target.files)} /></label>}
         {me?.is_3d && <label className="btn btn-outline-dark mt ms-2">{t('🔒 رفع صورة داخلية (3D)')}<input type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files.length) uploadInternal(e.target.files); e.target.value = ''; }} /></label>}
       </Card>
