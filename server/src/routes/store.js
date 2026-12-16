@@ -201,6 +201,41 @@ r.post('/orders', async (req, res) => {
   res.json(await tx((db) => placeStoreCart(db, req, req.body.items, { customer_id: u.customer_id, branch_id: u.branch_id || null, shop_name: u.shop_name, branch_name: u.branch_name })));
 });
 
+/**
+ * تكرار طلب: منتجات الطلب كعناصر سلة جاهزة. منتج الكتالوج (المتاح للعميل) يعود منتجاً بأسعار العميل الحالية،
+ * وغيره (تصميم خاص/صورة) يعود طلب تصميم خاص تُنسخ صوره من الطلب القديم عند الإرسال.
+ */
+r.get('/orders/:id/reorder', async (req, res) => {
+  const o = await myOrder(pool, req, req.params.id);
+  const rows = await many(`select o.id, o.product_id, o.product_type, o.title, o.quantity, o.size, o.notes, o.color, m.karat,
+      o.pearl_weight::text, o.stone_weight::text, o.zircon_weight::text, o.approx_weight::text,
+      coalesce((select pm.path from product_media pm where pm.product_id=o.product_id and pm.kind='image' order by pm.sort, pm.id limit 1),
+               (select f.path from order_files f where f.order_id=o.id and ${CUSTOMER_FILE()} and f.mime like 'image/%' order by f.customer_visible desc, f.id limit 1)) as image
+    from orders o join materials m on m.id=o.material_id
+    where o.customer_id=$1 and (o.id=$2 or ($3::text is not null and o.cart_ref=$3)) and o.status not in ('cancelled','rejected') order by o.id`,
+  [req.user.customer_id, o.id, o.cart_ref || null]);
+  const mins = await getMinOrder(pool);
+  const items = [];
+  for (const x of rows) {
+    const p = x.product_id ? await one(`select p.* from products p where p.id=$1 and p.active and p.availability <> 'unavailable' and ${visibleTo(2)}`, [x.product_id, req.user.customer_id]) : null;
+    if (p && p.karats.includes(x.karat)) {
+      const l = await resolveLabor(pool, { customer_id: req.user.customer_id, product_id: p.id, product_type: p.product_type });
+      const min = (Array.isArray(p.diamonds) && p.diamonds.length) ? mins.diamond : mins.gold;
+      items.push({ product_id: p.id, name: p.name, sku: p.sku, product_type: p.product_type, karat: x.karat, color: p.colors.includes(x.color) ? x.color : p.colors[0],
+        size: p.sizes.includes(String(x.size)) ? x.size : '', quantity: Math.max(min, x.quantity), min, notes: x.notes || '', image: x.image,
+        labor: l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) } : null,
+        stock: p.availability === 'available' ? Number(p.stock_qty) || 0 : 0 });
+    } else {
+      const min = mins.diamond;
+      items.push({ kind: 'custom', key: `reorder-${x.id}-${Date.now()}`, name: x.title || x.product_type, karat: x.karat, color: x.color, size: x.size || '',
+        quantity: Math.max(min, x.quantity), min, image: x.image, file_count: 0,
+        fields: { product_type: x.product_type || x.title || 'منتج', title: x.title || '', karat: String(x.karat), color: x.color || 'yellow', size: x.size || '', notes: x.notes || '',
+          approx_weight: x.approx_weight || '', pearl_weight: x.pearl_weight || '', stone_weight: x.stone_weight || '', zircon_weight: x.zircon_weight || '', diamonds: '[]', copy_files_from: String(x.id) } });
+    }
+  }
+  res.json({ ref: o.cart_ref || o.order_no, items });
+});
+
 /** أنواع الألماس للاختيار في "اطلب تصميمك" (بدون كميات المخزون) */
 r.get('/diamond-types', async (_req, res) => {
   res.json(await many(`select l.id, s.name as shape, s.icon, s.sort_order, l.size_label, l.color, l.clarity, (b.stock_carats > 0) as available
@@ -230,6 +265,12 @@ r.post('/custom', upload.array('files', 20), async (req, res) => {
        int(b.quantity ?? 1, 'الكمية', { min: 1 }), b.due_date || null, str(b.notes, 'الملاحظات', { max: 5000 }), req.user.id, req.user.branch_id || null, orderColor(b.color) || 'yellow',
        JSON.stringify(parseDiamonds(b.diamonds)), optW(b.pearl_weight, 'وزن اللؤلؤ'), optW(b.stone_weight, 'وزن الحجر'), optW(b.zircon_weight, 'وزن الزركون'), cartRef, orderNo, ...bullionVals(b)])).rows[0];
     const files = await registerFiles(db, req.files, req.user.id);
+    // تكرار طلب سابق لنفس العميل: تُنسخ صوره (ما يراه العميل فقط) للطلب الجديد
+    if (b.copy_files_from) {
+      const src = (await db.query('select id from orders where id=$1 and customer_id=$2', [int(b.copy_files_from, 'الطلب'), req.user.customer_id])).rows[0];
+      if (src) await db.query(`insert into order_files(order_id, kind, path, original_name, mime, uploaded_by, customer_visible)
+        select $2, f.kind, f.path, f.original_name, f.mime, $3, true from order_files f where f.order_id=$1 and ${CUSTOMER_FILE()} order by f.id`, [src.id, o.id, req.user.id]);
+    }
     let kinds = [];
     try { kinds = JSON.parse(b.file_kinds || '[]'); } catch { kinds = []; }
     for (const [i, f] of files.entries()) {

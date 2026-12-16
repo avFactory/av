@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api, fileUrl } from '../../api.js';
 import { fmtDate, fmtDT, fmtMoney, fmtW, STATUS, DESIGN_STATUS, METHODS, COLORS, stoneItems } from '../../format.js';
-import { Btn, Card, Field, Kv, Loader, Page, StatusBadge, Textarea, useAction, useFetch, ErrorBox, askConfirm, FileLink } from '../../ui.jsx';
+import { Btn, Card, Field, Kv, Loader, Page, StatusBadge, Textarea, useAction, useFetch, ErrorBox, askConfirm, showAlert, FileLink, ZoomThumb } from '../../ui.jsx';
+import { useCart } from '../../components/StoreLayout.jsx';
 
 /** متابعة الطلب للعميل - بدون معلومات داخلية */
 export default function Track() {
@@ -11,6 +12,7 @@ export default function Track() {
   const [note, setNote] = useState('');
   const [msg, setMsg] = useState('');
   const nav = useNavigate();
+  const { cart, setCart } = useCart();
   const [run, busy] = useAction();
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <Loader />;
@@ -26,14 +28,23 @@ export default function Track() {
       nav(left.length ? `/store/orders/${left[0].id}` : '/store/orders', { replace: true });
     }, 'تم حذف الطلب');
   };
+  // تكرار الطلب: كل منتجاته تُضاف للسلة، وهناك يضيف أو يحذف ثم يرسل الطلب
+  const reorder = () => run(async () => {
+    const r = await api.get(`/store/orders/${o.id}/reorder`);
+    if (!r.items.length) { await showAlert('لا توجد منتجات يمكن تكرارها في هذا الطلب'); return; }
+    if (cart.length && !(await askConfirm(`السلة فيها ${cart.length} صنف. إضافة منتجات الطلب ${r.ref} (${r.items.length}) إليها؟`, { ok: 'نعم، أضفها' }))) return;
+    setCart([...cart, ...r.items]);
+    nav('/store/cart');
+  }, 'أُضيفت منتجات الطلب للسلة — أضف أو احذف ثم أرسل الطلب');
   const sendNote = () => run(async () => { await api.post(`/store/orders/${o.id}/note`, { note: msg }); setMsg(''); reload(); }, 'تم إرسال ملاحظتك للمصنع');
   const pending = designs.find((d) => d.status === 'pending');
   const decide = (decision) => run(async () => { await api.post(`/store/orders/${o.id}/design`, { decision, note }); setNote(''); reload(); }, 'تم إرسال قراركم');
   return (
     <Page title={`الطلب ${o.cart_ref || o.order_no}`} subtitle={items.length > 1 ? `${items.length} منتجات` : o.title} back="/store/orders"
-      actions={deletable && <div className="d-flex gap-2 flex-wrap">
-        {items.length > 1 && <Btn kind="ghost" loading={busy} onClick={() => del(false)}>🗑 حذف هذا المنتج</Btn>}
-        <Btn kind="danger" loading={busy} onClick={() => del(items.length > 1 && pendingItems.length > 1)}>{items.length > 1 && pendingItems.length > 1 ? '🗑 حذف الطلب كاملاً' : '🗑 حذف الطلب'}</Btn>
+      actions={<div className="d-flex gap-2 flex-wrap">
+        <Btn loading={busy} onClick={reorder}>🔁 تكرار الطلب</Btn>
+        {deletable && items.length > 1 && <Btn kind="ghost" loading={busy} onClick={() => del(false)}>🗑 حذف هذا المنتج</Btn>}
+        {deletable && <Btn kind="danger" loading={busy} onClick={() => del(items.length > 1 && pendingItems.length > 1)}>{items.length > 1 && pendingItems.length > 1 ? '🗑 حذف الطلب كاملاً' : '🗑 حذف الطلب'}</Btn>}
       </div>}>
       {deletable && <div className="alert alert-light border small py-2">الطلب لم يُقبل بعد — يمكنك حذفه. بعد قبول المصنع وبدء التجهيز لا يمكن الحذف.</div>}
       <OrderItems items={items} current={o.id} />
@@ -85,9 +96,8 @@ export default function Track() {
           </div>
         </Card>
       )}
-      {(files.length > 0 || designs.length > 0 || invoices.length > 0) && (
+      {(designs.length > 0 || invoices.length > 0) && (
         <div className="grid g2">
-          {files.length > 0 && <Card title="الملفات والصور"><div className="files">{files.map((f) => <FileLink key={f.id} path={f.path} image={f.mime?.startsWith('image')}>{f.mime?.startsWith('image') ? <img src={fileUrl(f.path, 400)} alt="" /> : <div className="doc">{(f.original_name || '').split('.').pop()?.toUpperCase()}</div>}<span>{f.original_name}</span></FileLink>)}</div></Card>}
           {designs.length > 0 && <Card title="سجل اعتماد التصميم">{designs.map((d) => <div key={d.id} className="small hrow between"><span>{DESIGN_STATUS[d.status] || d.status} {d.customer_note ? `- ${d.customer_note}` : ''}</span><span className="muted">{fmtDT(d.decided_at || d.sent_at)}</span></div>)}</Card>}
           {invoices.length > 0 && <Card title="الفواتير">{invoices.map((i) => <Link key={i.id} to={`/store/invoices/${i.id}`} className="link hrow between"><span>{i.invoice_no}</span><span>{fmtMoney(i.total)}</span></Link>)}</Card>}
         </div>
@@ -100,12 +110,15 @@ export default function Track() {
 function OrderItems({ items, current }) {
   const nav = useNavigate();
   if (!items.length) return null;
+  const gallery = items.filter((x) => x.image).map((x) => fileUrl(x.image));
   return (
     <Card title={`المنتجات المطلوبة (${items.length})`} className="mb">
       <div className="order-items">
         {items.map((x) => (
-          <button key={x.id} type="button" className={`order-item ${x.id === current ? 'on' : ''}`} onClick={() => x.id !== current && nav(`/store/orders/${x.id}`)}>
-            <span className="order-item-img">{x.image ? <img src={fileUrl(x.image, 200)} alt="" loading="lazy" /> : '◇'}</span>
+          <div key={x.id} role="button" tabIndex={0} className={`order-item ${x.id === current ? 'on' : ''}`} onClick={() => x.id !== current && nav(`/store/orders/${x.id}`)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && x.id !== current) nav(`/store/orders/${x.id}`); }}>
+            {/* الضغط على الصورة يكبّرها مباشرة (مع التنقل بين صور كل المنتجات) */}
+            <span className="order-item-img">{x.image ? <ZoomThumb src={fileUrl(x.image, 200)} full={fileUrl(x.image)} gallery={gallery} alt={x.title} className="order-item-zoom" /> : '◇'}</span>
             <span className="order-item-info">
               <b>{x.title}</b>
               <span className="small muted" dir="ltr" style={{ textAlign: 'right' }}>{x.order_no}</span>
@@ -113,7 +126,7 @@ function OrderItems({ items, current }) {
               <span className="small muted">{x.final_weight ? `الوزن ${fmtW(x.final_weight)} جم` : x.approx_weight ? `الوزن التقريبي ${fmtW(x.approx_weight)} جم` : ''}{x.stage_name ? `${x.final_weight || x.approx_weight ? ' · ' : ''}${x.stage_name}` : ''}</span>
             </span>
             <span className="order-item-st"><StatusBadge map={STATUS} value={x.status} /></span>
-          </button>
+          </div>
         ))}
       </div>
     </Card>

@@ -68,12 +68,12 @@ export default function Cart() {
           <div className="cart-list">
             {cart.map((i, n) => (
               <div key={n} className="cart-row">
-                {i.kind === 'custom' ? <span className="cart-custom-ic">✎</span> : i.image ? <img className="cart-img" src={fileUrl(i.image, 400)} alt="" /> : <span className="cart-custom-ic">◇</span>}
+                {i.image ? <img className="cart-img" src={fileUrl(i.image, 400)} alt="" /> : i.kind === 'custom' ? <span className="cart-custom-ic">✎</span> : <span className="cart-custom-ic">◇</span>}
                 <div className="cart-info">
                   <div className="cart-name">{i.name}{i.kind === 'custom' ? <span className="badge text-bg-warning ms-2">تصميم خاص</span>
                     : i.stock != null && (i.stock >= (Number(i.quantity) || 1) ? <span className="badge text-bg-success ms-2">متوفر</span> : <span className="badge text-bg-light border ms-2">يحتاج تصنيع</span>)}</div>
                   <div className="cart-meta">
-                    {i.kind === 'custom' ? <span>{i.file_count || 0} ملف</span> : <span dir="ltr">{i.sku}</span>}
+                    {i.kind === 'custom' ? <span>{i.fields?.copy_files_from ? 'بصور الطلب السابق' : `${i.file_count || 0} ملف`}</span> : <span dir="ltr">{i.sku}</span>}
                     <span>عيار {i.karat}</span>{i.color && <span>{COLORS[i.color]}</span>}{i.size && <span>مقاس {i.size}</span>}
                   </div>
                   {i.labor && <div className="cart-labor">أجور التصنيع <b>{fmtMoney(i.labor.rate)}</b> {METHODS[i.labor.method]}</div>}
