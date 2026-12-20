@@ -1301,3 +1301,39 @@ test('3D أول مرحلة، وزر فصل الطلب: باركود جديد ل�
   // لا فصل ثانٍ: الطلب الأصلي صار منتجاً واحداً
   assert.equal((await call('POST', `/orders/${b.id}/split-3d`)).status, 400);
 });
+
+test('تصدير كل المنتجات ZIP (Excel + JSON + الصور) ثم حذف جميع المنتجات: غير المستخدم يُحذف والمرتبط بطلب يُؤرشف، والترقيم يبدأ من جديد', async () => {
+  const { default: JSZip } = await import('jszip');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
+  const mk = async (name) => {
+    const fd = new FormData(); fd.append('name', name); fd.append('product_type', 'خاتم'); fd.append('karats', '21'); fd.append('allow_similar', '1');
+    fd.append('files', new Blob([png], { type: 'image/png' }), 'a.png');
+    const r = await fetch(base + '/api/catalog/products', { method: 'POST', headers: { cookie }, body: fd });
+    return r.json();
+  };
+  const a = await mk('خاتم للتصدير أ'), b = await mk('خاتم للتصدير ب');
+  assert.ok(a.id && b.id, JSON.stringify(a));
+  // b مستخدم في طلب
+  assert.equal((await call('POST', '/orders', { title: 'طلب', product_type: 'خاتم', karat: 21, product_id: b.id })).status, 200);
+  // الحذف قبل التصدير مرفوض
+  assert.equal((await call('POST', '/catalog/products/delete-all', { confirm: 'حذف جميع المنتجات' })).status, 400, 'يتطلب التصدير أولاً');
+  const res = await fetch(base + '/api/catalog/products/export.zip', { headers: { cookie } });
+  assert.equal(res.status, 200);
+  const zip = await JSZip.loadAsync(Buffer.from(await res.arrayBuffer()));
+  const names = Object.keys(zip.files);
+  assert.ok(names.includes('products.xlsx') && names.includes('products.json'), names.join(','));
+  const json = JSON.parse(await zip.file('products.json').async('string'));
+  const ja = json.find((p) => p.id === a.id);
+  assert.equal(ja.images.length, 1);
+  assert.ok(zip.file(ja.images[0]), 'الصورة داخل الملف');
+  assert.equal((await call('POST', '/catalog/products/delete-all', { confirm: 'خطأ' })).status, 400, 'عبارة التأكيد');
+  const del = await call('POST', '/catalog/products/delete-all', { confirm: 'حذف جميع المنتجات' });
+  assert.equal(del.status, 200, JSON.stringify(del.data));
+  assert.ok(del.data.deleted >= 1 && del.data.archived >= 1);
+  assert.equal((await pool.query('select count(*)::int n from products where id=$1', [a.id])).rows[0].n, 0, 'غير المستخدم حُذف نهائياً');
+  const pb = (await pool.query('select sku, deleted_at, active from products where id=$1', [b.id])).rows[0];
+  assert.ok(pb.deleted_at && !pb.active && pb.sku.startsWith('OLD-'), 'المرتبط بطلب أُرشف');
+  assert.equal((await call('GET', '/catalog/products')).data.length, 0, 'القائمة فارغة');
+  const c = await mk('خاتم جديد');
+  assert.match(c.sku, /000001$/, 'الترقيم يبدأ من جديد');
+});

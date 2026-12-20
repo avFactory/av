@@ -1,6 +1,7 @@
 // المنتجات وقواعد أجور التصنيع
 import fs from 'node:fs';
 import { importDraftZip } from '../lib/productImport.js';
+import { buildProductsZip, deleteAllProducts } from '../lib/productExport.js';
 import { Router } from 'express';
 import { pool, tx, many, one } from '../db.js';
 import { requirePerm } from '../lib/auth.js';
@@ -48,6 +49,20 @@ function productVals(b) {
 
 /** أنواع القطع وبادئاتها، ومعاينة رقم المنتج التالي لنوع معيّن */
 /** أنواع الألماس المخبري لنموذج المنتج: متاحة لمدير المتجر بدون صلاحية المخزون (الكميات فقط لمن لديه صلاحية المخزون) */
+/** تصدير كل المنتجات (Excel + JSON + الصور) في ملف ZIP */
+r.get('/products/export.zip', requirePerm('products.manage'), async (req, res) => {
+  const { buffer, count } = await buildProductsZip(pool, req);
+  const name = `منتجات-AV-${new Date().toISOString().slice(0, 10)}-${count}.zip`;
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="products.zip"; filename*=UTF-8''${encodeURIComponent(name)}`);
+  res.send(buffer);
+});
+
+/** حذف جميع المنتجات للبدء من جديد (بعد التصدير، بعبارة تأكيد) */
+r.post('/products/delete-all', requirePerm('products.manage'), async (req, res) => {
+  res.json(await tx((db) => deleteAllProducts(db, req, req.body.confirm)));
+});
+
 r.get('/diamond-lots', requirePerm('products.manage', 'stones.view'), async (req, res) => {
   const full = req.user.perms.has('stones.view');
   const rows = await many(`select l.id, l.size_label, l.color, l.clarity, s.name as shape_name, b.stock_carats::text, (b.stock_carats > 0) as available

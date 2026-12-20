@@ -22,6 +22,10 @@ export default function Products() {
   const allTypes = useMemo(() => [...new Set((data || []).map((p) => p.product_type).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')), [data]);
   const anyFilter = ['q', 'type', 'karat', 'color', 'avail', 'cat', 'img', 'wmin', 'wmax'].some((k) => flt[k]);
   const [imp, setImp] = useState(null);
+  // حذف جميع المنتجات: بعد تصديرها فقط وبكتابة عبارة التأكيد
+  const [wipe, setWipe] = useState(null);
+  const [exported, setExported] = useState(false);
+  const PHRASE = 'حذف جميع المنتجات';
   const [f, setF] = useState(null);
   const [run, busy] = useAction();
   const { data: types } = useFetch('/catalog/product-types');
@@ -65,6 +69,8 @@ export default function Products() {
   if (!data) return <Loader />;
   return (
     <Page title="منتجات المتجر" actions={<div className="d-flex gap-2">
+      <a className="btn btn-outline-secondary" download href="/api/catalog/products/export.zip" onClick={() => setExported(true)}>⬇ تصدير المنتجات (ZIP)</a>
+      <Btn kind="ghost" className="text-danger" onClick={() => setWipe('')}>🗑 حذف جميع المنتجات</Btn>
       <Btn kind="ghost" onClick={() => setImp({ product_type: 'تعليقة', karats: [21] })}>⬆ استيراد صور منتجات (مسودات)</Btn>
       <Btn onClick={() => setF({ karats: [21], colors: ['yellow'], sizes: [], availability: 'made_to_order', active: true, labor_method: 'per_gram' })}>منتج جديد</Btn></div>}>
       <div className="chips mb-2">{[['all', `الكل (${data.length})`], ['on', `الظاهرة في المتجر (${data.filter((p) => p.active).length})`], ['off', `المخفية / المسودات (${data.filter((p) => !p.active).length})`]].map(([k, l]) => (
@@ -97,6 +103,26 @@ export default function Products() {
         </span>],
       ]} /></div>
       {list.length > limit && <div className="text-center mt-2"><Btn kind="ghost" onClick={() => setLimit(limit + 100)}>عرض المزيد ({list.length - limit} متبقٍ) ↓</Btn></div>}
+      <Modal open={wipe !== null} onClose={() => setWipe(null)} title="حذف جميع المنتجات والبدء من جديد">
+        <div className="d-grid gap-2">
+          <div className="alert alert-warning small mb-0">
+            <b>قبل الحذف صدّر المنتجات واحفظ الملف</b> — يحتوي Excel بكل التفاصيل وكل الصور. الحذف لا يتم إلا خلال 24 ساعة من آخر تصدير.
+          </div>
+          <a className="btn btn-outline-dark" download href="/api/catalog/products/export.zip" onClick={() => setExported(true)}>⬇ 1) تصدير المنتجات (ZIP){exported ? ' ✓' : ''}</a>
+          <ul className="small mb-0">
+            <li>المنتج الذي لم يُطلب أبداً يُحذف نهائياً.</li>
+            <li>المنتج المرتبط بطلبات سابقة يُؤرشف (يختفي من المتجر والقائمة، ويبقى في الطلبات والفواتير القديمة برقم يبدأ بـ OLD-).</li>
+            <li>المنتج الذي له مخزون جاهز لا يُحذف — اصرفه أولاً.</li>
+            <li>ترقيم المنتجات الجديدة يبدأ من 1.</li>
+          </ul>
+          <Field label={`2) للتأكيد اكتب: ${PHRASE}`}><Input value={wipe || ''} onChange={(e) => setWipe(e.target.value)} /></Field>
+          <Btn kind="danger" loading={busy} disabled={(wipe || '').trim() !== PHRASE} onClick={() => run(async () => {
+            const r = await api.post('/catalog/products/delete-all', { confirm: wipe.trim() });
+            setWipe(null); reload();
+            await showAlert(`حُذف ${r.deleted} منتجاً نهائياً، وأُرشف ${r.archived} مرتبط بطلبات سابقة.${r.skipped.length ? `\nلم يُحذف ${r.skipped.length} لوجود مخزون جاهز:\n${r.skipped.slice(0, 10).join('\n')}` : ''}\n\nيمكنك الآن إضافة المنتجات من جديد.`, { title: 'تم حذف المنتجات' });
+          })}>🗑 حذف جميع المنتجات نهائياً</Btn>
+        </div>
+      </Modal>
       <Modal open={!!imp} onClose={() => setImp(null)} title="استيراد صور منتجات كمسودات">
         {imp && <div className="d-grid gap-2">
           <div className="small text-body-secondary">ارفع ملف ZIP فيه صور المنتجات (كل صورة منتج، والصور بنفس الاسم مع _0 و _1 لنفس المنتج، أو ملف products.json). المنتجات تُضاف <b>مخفية عن المتجر</b> باسم مؤقت حتى تكمل تفاصيلها وتظهرها.</div>
