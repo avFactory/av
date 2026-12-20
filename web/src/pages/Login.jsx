@@ -89,6 +89,32 @@ export default function Login() {
         </>}
         <p className="login-foot">صاحب محل ذهب؟ <Link to="/register">سجّل حساب محلك للطلب بالجملة</Link></p>
       </form>
+      <FactoryMap />
     </div>
+  );
+}
+
+// موقع المصنع على Google Maps
+const MAP_EMBED = 'https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d226.75578364118118!2d46.7376135!3d24.5860024!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3e2f0f0021720a31%3A0xb23ccde1134c6df4!2z2YXYtdmG2Lkg2YXYrNmI2YfYsdin2KogQVY!5e0!3m2!1sar!2ssa!4v1797758265495!5m2!1sar!2ssa';
+const MAP_PLACE = 'https://maps.google.com/?cid=12843366603928923636';
+const MAP_DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination=24.5860024,46.7376135';
+
+function FactoryMap() {
+  return (
+    <section className="login-map" aria-label="موقع المصنع">
+      <div className="login-map-head">
+        <div>
+          <b>📍 موقعنا</b>
+          <span>مصنع AV للمجوهرات — الرياض</span>
+        </div>
+        <div className="login-map-actions">
+          <a href={MAP_DIRECTIONS} target="_blank" rel="noopener noreferrer" className="btn btn-sm login-map-go">🧭 الاتجاهات</a>
+          <a href={MAP_PLACE} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-outline-light">فتح في خرائط جوجل</a>
+        </div>
+      </div>
+      <div className="login-map-frame">
+        <iframe src={MAP_EMBED} title="موقع مصنع AV للمجوهرات على خرائط جوجل" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+      </div>
+    </section>
   );
 }

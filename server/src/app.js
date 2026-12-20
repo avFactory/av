@@ -163,7 +163,8 @@ function buildCsp(dist) {
     "font-src 'self' data:",
     // طابعة Zebra (Browser Print) على جهاز المستخدم
     "connect-src 'self' https://127.0.0.1:9101 http://127.0.0.1:9100 https://localhost:9101 http://localhost:9100",
-    "frame-src 'self'",
+    // خريطة موقع المصنع (Google Maps) في شاشة الدخول فقط
+    "frame-src 'self' https://www.google.com",
     "frame-ancestors 'self'",
     "object-src 'none'",
     "base-uri 'self'",

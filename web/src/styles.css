@@ -1264,3 +1264,17 @@ td b.child-no, .row-group td b { white-space: nowrap; }
 .order-item { cursor: pointer; }
 .order-item-zoom { width: 100%; height: 100%; padding: 0; border: 0; background: transparent; border-radius: inherit; overflow: hidden; }
 .order-item-zoom img { width: 100%; height: 100%; object-fit: cover; }
+
+/* خريطة موقع المصنع أسفل شاشة الدخول */
+.login-screen { align-content: center; gap: 22px; }
+.login-map { position: relative; z-index: 1; width: min(720px, 100%); border-radius: 20px; overflow: hidden; background: rgba(18, 15, 10, .62);
+  border: 1px solid rgba(201, 169, 106, .35); box-shadow: 0 20px 60px rgba(0, 0, 0, .45); backdrop-filter: blur(10px); }
+.login-map-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px; }
+.login-map-head b { display: block; color: #e2c88f; font-size: 1.05rem; }
+.login-map-head span { color: #bfb39a; font-size: .85rem; }
+.login-map-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.login-map-go { background: linear-gradient(135deg, #c9a96a, #a8844a); color: #15110a; border: 0; font-weight: 600; }
+.login-map-go:hover { color: #15110a; filter: brightness(1.08); }
+.login-map-frame { position: relative; aspect-ratio: 16 / 7; min-height: 240px; border-top: 1px solid rgba(201, 169, 106, .25); background: #1a1712; }
+.login-map-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+@media (max-width: 576px) { .login-map-frame { aspect-ratio: 4 / 3; } .login-map-actions { width: 100%; } .login-map-actions .btn { flex: 1; } }
