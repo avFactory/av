@@ -58,6 +58,11 @@ async function company() {
   } catch { return {}; }
 }
 
+// موقع المصنع على خرائط جوجل (الصفحة التعريفية)
+const MAP_EMBED = 'https://www.google.com/maps/embed?pb=!1m14!1m8!1m3!1d226.75578364118118!2d46.7376135!3d24.5860024!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3e2f0f0021720a31%3A0xb23ccde1134c6df4!2z2YXYtdmG2Lkg2YXYrNmI2YfYsdin2KogQVY!5e0!3m2!1sar!2ssa!4v1797758265495!5m2!1sar!2ssa';
+const MAP_PLACE = 'https://maps.google.com/?cid=12843366603928923636';
+const MAP_DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination=24.5860024,46.7376135';
+
 export async function landingHtml() {
   const c = await company();
   const site = SITE();
@@ -130,6 +135,12 @@ section{padding:44px 0}h2{color:#f3d77a;font-size:26px;margin:0 0 18px;text-alig
 .about p{max-width:860px;margin:0 auto 12px;color:#ccc;text-align:center}
 .retail{text-align:center}.retail .wrap{background:linear-gradient(135deg,#1d1a12,#141414);border:1px solid #3a3220;border-radius:18px;padding:30px 18px}.retail p{max-width:760px;margin:0 auto 12px;color:#ddd}
 footer{border-top:1px solid #2a2a2a;padding:24px 0;color:#999;text-align:center;font-size:14px}footer .c a{margin:0 8px}
+.loc-box{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr);border:1px solid #3a3220;border-radius:18px;overflow:hidden;background:#141414;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.loc-map{position:relative;min-height:420px}.loc-map iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.loc-photo{position:relative;margin:0;border-inline-start:1px solid #3a3220}.loc-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.loc-photo figcaption{position:absolute;bottom:12px;inset-inline:12px;text-align:center;background:rgba(0,0,0,.65);color:#f3d77a;border:1px solid rgba(212,175,55,.4);border-radius:10px;padding:6px;font-weight:700;font-size:15px}
+.loc-act{text-align:center;margin:18px 0 0}
+@media(max-width:720px){.loc-box{grid-template-columns:1fr}.loc-photo{border-inline-start:0;border-top:1px solid #3a3220}.loc-photo img{height:auto;max-height:420px}.loc-map{min-height:300px}}
 </style>
 </head>
 <body>
@@ -161,6 +172,14 @@ footer{border-top:1px solid #2a2a2a;padding:24px 0;color:#999;text-align:center;
   <p>${esc(name)} (AV Factory / AV Jewelry) مصنع ذهب ومجوهرات يخدم محلات الذهب والمجوهرات في المملكة العربية السعودية بنظام الجملة.</p>
   <p>متجر إلكتروني خاص بالمحلات لطلب المنتجات الجاهزة أو التصاميم الخاصة، ومتابعة الطلبات لحظياً، والفواتير وكشف الحساب بالذهب والريال.</p>
   <p style="margin-top:20px"><a class="btn p" href="/register">افتح حساب محلك الآن</a></p>
+</div></section>
+<section class="loc"><div class="wrap">
+  <h2>موقع المصنع</h2>
+  <div class="loc-box">
+    <div class="loc-map"><iframe src="${MAP_EMBED}" title="موقع ${esc(name)} على خرائط جوجل" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+    <figure class="loc-photo"><img src="/factory-front.webp" alt="واجهة ${esc(name)} – الرياض" width="408" height="581" loading="lazy" /><figcaption>واجهة المصنع</figcaption></figure>
+  </div>
+  <p class="loc-act"><a class="btn p" href="${MAP_DIRECTIONS}" target="_blank" rel="noopener">🧭 الاتجاهات إلى المصنع</a><a class="btn s" href="${MAP_PLACE}" target="_blank" rel="noopener">فتح في خرائط جوجل</a></p>
 </div></section>
 </main>
 <footer><div class="wrap">
