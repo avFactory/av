@@ -1265,3 +1265,17 @@ td b.child-no, .row-group td b { white-space: nowrap; }
 .order-item-zoom { width: 100%; height: 100%; padding: 0; border: 0; background: transparent; border-radius: inherit; overflow: hidden; }
 .order-item-zoom img { width: 100%; height: 100%; object-fit: cover; }
 
+
+/* الفواتير المتكررة */
+.bills-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.bills-stats .bs { display: grid; gap: 2px; text-align: start; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--bs-border-color); background: var(--bs-body-bg); color: inherit; font: inherit; }
+.bills-stats button.bs { cursor: pointer; }
+.bills-stats .bs span { font-size: .85rem; color: var(--bs-secondary-color); }
+.bills-stats .bs b { font-size: 1.7rem; line-height: 1.1; }
+.bills-stats .bs small { font-size: .85rem; font-weight: 600; }
+.bills-stats .bs.bad:not(.zero) { border-color: var(--bs-danger); background: color-mix(in srgb, var(--bs-danger) 7%, var(--bs-body-bg)); }
+.bills-stats .bs.bad:not(.zero) b, .bills-stats .bs.bad:not(.zero) small { color: var(--bs-danger); }
+.bills-stats .bs.warn b { color: #b7791f; }
+.bills-stats .bs.ok b { color: var(--bs-success); }
+tr.bill-overdue td { background: color-mix(in srgb, var(--bs-danger) 5%, transparent) !important; }
+tr.bill-paid td, tr.bill-skipped td { opacity: .78; }

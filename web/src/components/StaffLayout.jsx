@@ -47,7 +47,7 @@ const NAV = [
     ['/admin/invoices', 'الفواتير', ['finance.view']],
     ['/admin/payments', 'المدفوعات', ['finance.view']],
     ['/admin/submissions', 'مستندات السداد', ['finance.view']],
-    ['/admin/expenses', 'المصروفات', ['finance.view']],
+    ['/admin/expenses', 'الفواتير المتكررة والمصروفات', ['finance.view']],
     ['/admin/labor', 'أجور التصنيع', ['labor.manage']],
   ]],
   ['النظام', [

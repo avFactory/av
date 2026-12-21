@@ -3,6 +3,7 @@ import { migrate } from './migrate.js';
 import { startListener } from './lib/events.js';
 import { dispatchOutbound, notifyPerm, notifyUsers } from './lib/notify.js';
 import { pool } from './db.js';
+import { billReminders } from './lib/bills.js';
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -32,6 +33,9 @@ async function main() {
   setInterval(() => checkDelays().catch((e) => console.error('delay check', e.message)), 10 * 60 * 1000);
   setTimeout(() => checkDelays().catch(() => {}), 5000);
   setInterval(() => dispatchOutbound().catch((e) => console.error('outbound', e.message)), 30 * 1000);
+  // الفواتير المتكررة: توليد الاستحقاقات والتنبيه بمواعيد السداد والتأخر (كل ساعة)
+  setInterval(() => billReminders(pool).catch((e) => console.error('bill reminders', e.message)), 60 * 60 * 1000);
+  setTimeout(() => billReminders(pool).catch((e) => console.error('bill reminders', e.message)), 15000);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

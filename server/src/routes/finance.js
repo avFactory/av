@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { orderThumb } from '../lib/orderThumb.js';
 import { groupInfo } from '../lib/orderGroups.js';
-import { UPLOAD_DIR } from '../lib/uploads.js';
+import { UPLOAD_DIR, upload, registerFiles } from '../lib/uploads.js';
+import * as bills from '../lib/bills.js';
 import { thumbnail } from '../lib/thumbs.js';
 
 const r = Router();
@@ -341,6 +342,56 @@ r.post('/payments', requirePerm('payments.manage'), async (req, res) => {
 });
 
 // ------------------------------------------------------------------ المصروفات
+// ------------------------------------------------------------------ الفواتير المتكررة
+/** المستحقات: المتأخرة + القادمة خلال 60 يوماً + المسددة/المتخطاة آخر 90 يوماً، مع ملخص */
+r.get('/bills/dashboard', requirePerm('finance.view'), async (_req, res) => {
+  await tx((db) => bills.generateOccurrences(db));
+  const occ = await many(`select o.id, o.bill_id, o.due_date, o.amount::text, o.vat_amount::text, o.custom_amount, o.status, o.paid_at, o.paid_amount::text, o.paid_vat::text,
+      o.method, o.reference, o.receipt_path, o.note, o.skip_reason, o.expense_id, ${bills.STATE_SQL} as state,
+      (o.due_date - current_date) as days, b.name, b.category, b.payee, b.account_ref, b.variable, b.remind_days, b.method as bill_method, u.full_name as paid_by_name
+    from bill_occurrences o join recurring_bills b on b.id=o.bill_id left join users u on u.id=o.paid_by
+    where (o.status='pending' and o.due_date <= current_date + 60) or (o.status<>'pending' and coalesce(o.paid_at, o.due_date) >= current_date - 90)
+    order by (o.status='pending') desc, o.due_date, b.name`);
+  const sum = (f) => occ.filter(f).reduce((a, o) => a + Number(o.amount), 0);
+  const today = new Date().toISOString().slice(0, 7);
+  const p = (o) => o.status === 'pending';
+  res.json({
+    occurrences: occ,
+    summary: {
+      overdue: { count: occ.filter((o) => o.state === 'overdue').length, total: sum((o) => o.state === 'overdue') },
+      week: { count: occ.filter((o) => p(o) && o.days >= 0 && o.days <= 7).length, total: sum((o) => p(o) && o.days >= 0 && o.days <= 7) },
+      next30: { count: occ.filter((o) => p(o) && o.days >= 0 && o.days <= 30).length, total: sum((o) => p(o) && o.days >= 0 && o.days <= 30) },
+      paidMonth: { count: occ.filter((o) => o.status === 'paid' && String(o.paid_at?.toISOString?.() || o.paid_at).slice(0, 7) === today).length,
+        total: occ.filter((o) => o.status === 'paid' && String(o.paid_at?.toISOString?.() || o.paid_at).slice(0, 7) === today).reduce((a, o) => a + Number(o.paid_amount), 0) },
+    },
+  });
+});
+r.get('/bills', requirePerm('finance.view'), async (_req, res) => {
+  res.json({ categories: bills.CATEGORIES, bills: await many(`select b.*, b.amount::text, b.vat_amount::text,
+      (select min(o.due_date) from bill_occurrences o where o.bill_id=b.id and o.status='pending') as next_due,
+      (select max(o.paid_at) from bill_occurrences o where o.bill_id=b.id and o.status='paid') as last_paid,
+      (select count(*) from bill_occurrences o where o.bill_id=b.id and o.status='pending' and o.due_date < current_date)::int as overdue,
+      (select coalesce(sum(o.paid_amount),0) from bill_occurrences o where o.bill_id=b.id and o.status='paid' and o.paid_at >= date_trunc('year', current_date))::text as paid_year
+    from recurring_bills b order by b.active desc, b.name`) });
+});
+r.get('/bills/:id/history', requirePerm('finance.view'), async (req, res) => {
+  res.json(await many(`select o.*, o.amount::text, o.paid_amount::text, o.paid_vat::text, u.full_name as paid_by_name from bill_occurrences o left join users u on u.id=o.paid_by
+    where o.bill_id=$1 order by o.due_date desc limit 200`, [int(req.params.id)]));
+});
+r.post('/bills', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.createBill(db, req, req.body))));
+r.put('/bills/:id', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.updateBill(db, req, int(req.params.id), req.body))));
+r.post('/bills/:id/active', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.setBillActive(db, req, int(req.params.id), req.body.active))));
+r.delete('/bills/:id', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.deleteBill(db, req, int(req.params.id)))));
+r.put('/bills/occurrences/:id', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.editOccurrence(db, req, req.params.id, req.body))));
+r.post('/bills/occurrences/:id/pay', requirePerm('expenses.manage'), upload.single('receipt'), async (req, res) => {
+  res.json(await tx(async (db) => {
+    const files = req.file ? await registerFiles(db, [req.file], req.user.id) : [];
+    return bills.payOccurrence(db, req, req.params.id, req.body, files[0]?.path || null);
+  }));
+});
+r.post('/bills/occurrences/:id/unpay', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.unpayOccurrence(db, req, req.params.id, req.body.reason))));
+r.post('/bills/occurrences/:id/skip', requirePerm('expenses.manage'), async (req, res) => res.json(await tx((db) => bills.skipOccurrence(db, req, req.params.id, req.body))));
+
 r.get('/expenses', requirePerm('finance.view'), async (_req, res) => {
   res.json(await many('select e.*, e.amount::text, e.vat_amount::text, u.full_name as created_by_name from expenses e left join users u on u.id=e.created_by order by expense_date desc, id desc limit 1000'));
 });
@@ -355,6 +406,7 @@ r.delete('/expenses/:id', requirePerm('expenses.manage'), async (req, res) => {
   const id = int(req.params.id);
   const e = await one('select * from expenses where id=$1', [id]);
   if (!e) throw notFound();
+  if (e.bill_occurrence_id) throw conflict('هذا المصروف سداد فاتورة متكررة — ألغِ السداد من تبويب «المستحقات»');
   await pool.query('delete from expenses where id=$1', [id]);
   await audit(pool, req, 'expense.delete', 'expense', id, e);
   res.json({ ok: true });

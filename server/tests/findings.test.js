@@ -1337,3 +1337,57 @@ test('تصدير كل المنتجات ZIP (Excel + JSON + الصور) ثم حذ
   const c = await mk('خاتم جديد');
   assert.match(c.sku, /000001$/, 'الترقيم يبدأ من جديد');
 });
+
+test('الفواتير المتكررة: توليد الاستحقاقات، التنبيه، السداد كمصروف، الإلغاء، التخطي، تعديل مبلغ استحقاق متغير', async () => {
+  const { billReminders } = await import('../src/lib/bills.js');
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  // إيجار شهري بدأ قبل 40 يوماً (استحقاق متأخر + استحقاقات قادمة)
+  const rent = await call('POST', '/finance/bills', { name: 'إيجار المصنع', category: 'إيجار', payee: 'المؤجر', amount: '15000', freq_unit: 'month', freq_every: 1, first_due: d(-40), remind_days: 5 });
+  assert.equal(rent.status, 200, JSON.stringify(rent.data));
+  // كهرباء متغيرة كل شهرين تستحق بعد 3 أيام
+  const elec = await call('POST', '/finance/bills', { name: 'كهرباء', category: 'كهرباء', amount: '2000', variable: true, freq_unit: 'month', freq_every: 2, first_due: d(3), remind_days: 5 });
+  assert.equal((await call('POST', '/finance/bills', { name: 'x', category: 'أخرى', amount: '1', freq_unit: 'month', freq_every: 30, first_due: d(1) })).status, 400, 'التكرار 24 كحد أقصى');
+  let dash = (await call('GET', '/finance/bills/dashboard')).data;
+  const rentOcc = dash.occurrences.filter((o) => o.bill_id === rent.data.id);
+  assert.ok(rentOcc.length >= 2, 'استحقاقات شهرية مولدة');
+  const overdue = rentOcc.find((o) => o.state === 'overdue');
+  assert.ok(overdue, 'استحقاق متأخر');
+  assert.equal(dash.summary.overdue.count >= 1, true);
+  const elecOcc = dash.occurrences.find((o) => o.bill_id === elec.data.id);
+  assert.equal(elecOcc.state, 'due_soon');
+  // التنبيهات مرة واحدة فقط
+  const n1 = await billReminders(pool); const n2 = await billReminders(pool);
+  assert.ok(n1.soon >= 1 && n1.late >= 1, JSON.stringify(n1));
+  assert.deepEqual([n2.soon, n2.late], [0, 0], 'لا تكرار للتنبيه');
+  assert.ok((await pool.query("select count(*)::int n from notifications where ref=$1", [`bill:${overdue.id}`])).rows[0].n >= 1);
+  // وصلت فاتورة الكهرباء بالمبلغ الفعلي
+  assert.equal((await call('PUT', `/finance/bills/occurrences/${elecOcc.id}`, { amount: '2350.50' })).status, 200);
+  // السداد يُسجَّل مصروفاً ويعالج التنبيه
+  const pay = await call('POST', `/finance/bills/occurrences/${overdue.id}/pay`, { paid_amount: '15000', method: 'تحويل بنكي', reference: 'TRX-55' });
+  assert.equal(pay.status, 200, JSON.stringify(pay.data));
+  const exp = (await pool.query('select category, amount::float a, bill_occurrence_id from expenses where id=$1', [pay.data.expense_id])).rows[0];
+  assert.deepEqual([exp.category, exp.a, exp.bill_occurrence_id], ['إيجار', 15000, overdue.id]);
+  assert.equal((await pool.query("select count(*)::int n from notifications where ref=$1 and resolved_at is null", [`bill:${overdue.id}`])).rows[0].n, 0, 'التنبيه عولج');
+  assert.equal((await call('POST', `/finance/bills/occurrences/${overdue.id}/pay`, { paid_amount: '15000' })).status, 409, 'لا سداد مرتين');
+  assert.equal((await call('DELETE', `/finance/expenses/${pay.data.expense_id}`)).status, 409, 'لا يُحذف من المصروفات مباشرة');
+  // إلغاء السداد يحذف المصروف
+  assert.equal((await call('POST', `/finance/bills/occurrences/${overdue.id}/unpay`, {})).status, 400, 'السبب إلزامي');
+  assert.equal((await call('POST', `/finance/bills/occurrences/${overdue.id}/unpay`, { reason: 'خطأ' })).status, 200);
+  assert.equal((await pool.query('select count(*)::int n from expenses where id=$1', [pay.data.expense_id])).rows[0].n, 0);
+  // التخطي والتراجع
+  assert.equal((await call('POST', `/finance/bills/occurrences/${overdue.id}/skip`, { reason: 'أُعفينا هذا الشهر' })).status, 200);
+  dash = (await call('GET', '/finance/bills/dashboard')).data;
+  assert.equal(dash.occurrences.find((o) => o.id === overdue.id).state, 'skipped');
+  assert.equal((await call('POST', `/finance/bills/occurrences/${overdue.id}/skip`, { undo: true })).status, 200);
+  // تعديل الفاتورة يعيد الاستحقاقات القادمة غير المعدلة يدوياً
+  assert.equal((await call('PUT', `/finance/bills/${rent.data.id}`, { name: 'إيجار المصنع', category: 'إيجار', amount: '16000', freq_unit: 'month', freq_every: 1, first_due: d(-40), remind_days: 5 })).status, 200);
+  const next = (await pool.query("select amount::float a from bill_occurrences where bill_id=$1 and status='pending' and due_date >= current_date order by due_date limit 1", [rent.data.id])).rows[0];
+  assert.equal(next.a, 16000);
+  assert.equal(Number((await pool.query('select amount from bill_occurrences where id=$1', [elecOcc.id])).rows[0].amount), 2350.5, 'المعدل يدوياً باقٍ');
+  // لا حذف لفاتورة لها مدفوعات، والإيقاف يحذف القادم
+  await call('POST', `/finance/bills/occurrences/${overdue.id}/pay`, { paid_amount: '15000' });
+  assert.equal((await call('DELETE', `/finance/bills/${rent.data.id}`)).status, 409);
+  assert.equal((await call('POST', `/finance/bills/${rent.data.id}/active`, { active: false })).status, 200);
+  assert.equal((await pool.query("select count(*)::int n from bill_occurrences where bill_id=$1 and status='pending' and due_date >= current_date", [rent.data.id])).rows[0].n, 0);
+  assert.equal((await call('DELETE', `/finance/bills/${elec.data.id}`)).status, 200, 'بدون مدفوعات يُحذف');
+});
