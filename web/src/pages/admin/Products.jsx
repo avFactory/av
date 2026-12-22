@@ -144,8 +144,8 @@ export default function Products() {
               ? <Field label="رقم المنتج *"><Input value={f.sku || ''} onChange={(e) => setF({ ...f, sku: e.target.value })} dir="ltr" /></Field>
               : <Field label="رقم المنتج" hint="يُولَّد تلقائياً عند الحفظ حسب نوع القطعة"><Input value={nextSku || ''} readOnly dir="ltr" placeholder="اختر نوع القطعة أولاً" className="form-control bg-body-tertiary" /></Field>}
             <Field label="اسم المنتج *"><Input value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-            <Field label="الوزن التقريبي (جم)"><Input dir="ltr" value={f.approx_weight || ''} onChange={(e) => setF({ ...f, approx_weight: e.target.value })} /></Field>
-            <Field label="الوزن النهائي (جم)"><Input dir="ltr" value={f.final_weight || ''} onChange={(e) => setF({ ...f, final_weight: e.target.value })} /></Field>
+            <Field label="وزن الذهب التقريبي (جم)" hint={f.bullion_type && Number(f.bullion_weight) > 0 ? `الوزن الإجمالي في المتجر: ${(Number(f.final_weight || f.approx_weight || 0) + Number(f.bullion_weight)).toFixed(3)} جم (مع ${f.bullion_type === 'coin' ? 'الجنيه' : 'السبيكة'})` : 'بدون الجنيه/السبيكة — تُضاف تلقائياً للوزن الإجمالي'}><Input dir="ltr" value={f.approx_weight || ''} onChange={(e) => setF({ ...f, approx_weight: e.target.value })} /></Field>
+            <Field label="وزن الذهب النهائي (جم)"><Input dir="ltr" value={f.final_weight || ''} onChange={(e) => setF({ ...f, final_weight: e.target.value })} /></Field>
             <Field label="المقاسات (مفصولة بفاصلة)"><Input value={(f.sizes || []).join(',')} onChange={(e) => setF({ ...f, sizes: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></Field>
             <Field label="طريقة الأجرة"><Select value={f.labor_method || ''} onChange={(e) => setF({ ...f, labor_method: e.target.value })} placeholder="حسب قواعد الأجور" options={Object.entries(METHODS).filter(([k]) => k !== 'manual')} /></Field>
             <Field label="أجرة التصنيع (ر.س)"><Input dir="ltr" value={f.labor_rate || ''} onChange={(e) => setF({ ...f, labor_rate: e.target.value })} /></Field>

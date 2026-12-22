@@ -58,3 +58,6 @@ export function stoneItems(o) {
 }
 
 export const BULLION = { bar: 'سبائك', coin: 'جنيهات' };
+
+/** الوزن الإجمالي للقطعة: وزن الذهب (النهائي إن وُجد وإلا التقريبي) + وزن الجنيه/السبيكة المركّبة */
+export const totalWeight = (p) => (Number(p?.final_weight || p?.approx_weight) || 0) + (p?.bullion_type ? Number(p.bullion_weight) || 0 : 0);
