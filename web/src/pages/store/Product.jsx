@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fileUrl } from '../../api.js';
-import { totalWeight, fmtW, fmtMoney, METHODS, COLORS } from '../../format.js';
+import { totalWeight, weightParts, fmtW, fmtMoney, METHODS, COLORS } from '../../format.js';
 import { Btn, Field, Input, Loader, Page, Textarea, useFetch, useToast, ErrorBox } from '../../ui.jsx';
 import { useCart } from '../../components/StoreLayout.jsx';
 import { useAuth } from '../../auth.jsx';
@@ -52,7 +52,7 @@ export default function Product() {
           {p.description && <p>{p.description}</p>}
           <div className="kv">
             <div><dt>الوزن الإجمالي</dt><dd>{fmtW(totalWeight(p))} جم
-              {p.bullion_type && Number(p.bullion_weight) > 0 && <div className="small text-body-secondary">ذهب {fmtW(p.final_weight || p.approx_weight)} + {p.bullion_type === 'coin' ? 'جنيه' : 'سبيكة'} {fmtW(p.bullion_weight)}</div>}</dd></div>
+              {weightParts(p).length > 1 && <div className="small text-body-secondary">{weightParts(p).map(([k, w, ct]) => `${k} ${fmtW(w)}${ct ? ` (${Number(ct.toFixed(3))} ct)` : ''}`).join(' + ')}</div>}</dd></div>
             {(p.diamond_details || []).map((d, i) => (
               <div key={`d${i}`}><dt>الألماس المخبري{p.diamond_details.length > 1 ? ` ${i + 1}` : ''}</dt><dd>{d.shape} <bdi dir="ltr">{d.size}</bdi>{[d.color, d.clarity].filter(Boolean).length ? ` ${[d.color, d.clarity].filter(Boolean).join(' ')}` : ''}<div className="small text-body-secondary"><bdi dir="ltr">{Number(d.carats)} ct</bdi>{d.count ? ` · ${d.count} حبة` : ''}</div></dd></div>
             ))}

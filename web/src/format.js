@@ -59,5 +59,23 @@ export function stoneItems(o) {
 
 export const BULLION = { bar: 'سبائك', coin: 'جنيهات' };
 
-/** الوزن الإجمالي للقطعة: وزن الذهب (النهائي إن وُجد وإلا التقريبي) + وزن الجنيه/السبيكة المركّبة */
-export const totalWeight = (p) => (Number(p?.final_weight || p?.approx_weight) || 0) + (p?.bullion_type ? Number(p.bullion_weight) || 0 : 0);
+/** القيراط = 0.2 جرام */
+export const CT_TO_G = 0.2;
+/** قيراط الألماس المخبري في القطعة (من تفاصيل الألماس أو المجموع المحسوب في الخادم) */
+const sumCt = (l) => l.reduce((a, d) => a + (Number(d.carats) || 0), 0);
+const diamondCarats = (p) => (p?.diamond_details?.length ? sumCt(p.diamond_details)
+  : Array.isArray(p?.diamonds) && p.diamonds.length && p.has_diamonds !== false ? sumCt(p.diamonds) : Number(p?.diamond_carats) || 0);
+/** مكونات وزن القطعة كاملة: الذهب + الجنيه/السبيكة + اللؤلؤ + الحجر + الزركون + الألماس المخبري (بالجرام) */
+export function weightParts(p) {
+  const ct = diamondCarats(p);
+  return [
+    ['ذهب', Number(p?.final_weight || p?.approx_weight) || 0],
+    [p?.bullion_type === 'bar' ? 'سبيكة' : 'جنيه', p?.bullion_type ? Number(p.bullion_weight) || 0 : 0],
+    ['لؤلؤ', Number(p?.pearl_weight) || 0],
+    ['حجر', Number(p?.stone_weight) || 0],
+    ['زركون', Number(p?.zircon_weight) || 0],
+    ['ألماس', ct * CT_TO_G, ct],
+  ].filter(([, w]) => w > 0);
+}
+/** الوزن الإجمالي للقطعة كاملة بالجرام */
+export const totalWeight = (p) => weightParts(p).reduce((a, [, w]) => a + w, 0);

@@ -94,6 +94,7 @@ r.get('/products', async (req, res) => {
         or ($4='exclusive' and ${EXCLUSIVE}))`; // الذهب يشمل القطع المرصعة بالأحجار (لا يوجد تصنيف أحجار مستقل)
   const rows = await many(`select p.id, p.sku, p.name, p.product_type, p.karats, p.colors, p.approx_weight::text, p.final_weight::text, p.sizes,
       p.stock_qty, p.availability, p.labor_method, p.labor_rate, p.bullion_labor::text, p.pearl_count, p.pearl_labor::text,
+      p.pearl_weight::text, p.stone_weight::text, p.zircon_weight::text, (select coalesce(sum((d->>'carats')::numeric), 0) from jsonb_array_elements(p.diamonds) d)::text as diamond_carats,
       coalesce((select json_build_array(json_build_object('path', m.path, 'kind', m.kind)) from product_media m where m.product_id=p.id order by m.sort, m.id limit 1), '[]') as media,
       jsonb_array_length(p.diamonds) > 0 as has_diamond, coalesce(p.pearl_weight, 0) > 0 as has_pearl, coalesce(p.stone_weight, 0) > 0 as has_stone,
   (jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight, 0) = 0 and coalesce(p.stone_weight, 0) = 0 and p.bullion_type is null) as is_gold, p.bullion_type is not null as has_bullion, p.bullion_type, p.bullion_weight::text,

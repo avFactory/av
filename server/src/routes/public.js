@@ -18,7 +18,8 @@ const COLS = `p.id, p.sku, p.name, p.product_type, p.description, p.karats, p.co
   coalesce((select json_agg(json_build_object('shape', s.name, 'size', l.size_label, 'color', l.color, 'clarity', l.clarity, 'carats', (d->>'carats')::numeric, 'count', (d->>'count')::int))
     from jsonb_array_elements(p.diamonds) d join stone_lots l on l.id=(d->>'lot_id')::int left join stone_shapes s on s.id=l.shape_id), '[]') as diamond_details,
   jsonb_array_length(p.diamonds) > 0 as has_diamond, coalesce(p.pearl_weight, 0) > 0 as has_pearl, coalesce(p.stone_weight, 0) > 0 as has_stone,
-  (jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight, 0) = 0 and coalesce(p.stone_weight, 0) = 0 and p.bullion_type is null) as is_gold, p.bullion_type is not null as has_bullion, p.bullion_type, p.bullion_weight::text`;
+  (jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight, 0) = 0 and coalesce(p.stone_weight, 0) = 0 and p.bullion_type is null) as is_gold, p.bullion_type is not null as has_bullion, p.bullion_type, p.bullion_weight::text,
+  p.pearl_weight::text, p.stone_weight::text, p.zircon_weight::text, (select coalesce(sum((d->>'carats')::numeric), 0) from jsonb_array_elements(p.diamonds) d)::text as diamond_carats`;
 
 r.get('/products', needLogin, async (req, res) => {
   const f = req.query;
@@ -50,7 +51,8 @@ const LIST_COLS = `p.id, p.sku, p.name, p.product_type, p.karats, p.colors, p.ap
   case when p.availability = 'available' and p.stock_qty > 0 then true else false end as in_stock,
   coalesce((select json_build_array(json_build_object('path', m.path, 'kind', m.kind)) from product_media m where m.product_id=p.id order by m.sort, m.id limit 1), '[]') as media,
   jsonb_array_length(p.diamonds) > 0 as has_diamond, coalesce(p.pearl_weight, 0) > 0 as has_pearl, coalesce(p.stone_weight, 0) > 0 as has_stone,
-  (jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight, 0) = 0 and coalesce(p.stone_weight, 0) = 0 and p.bullion_type is null) as is_gold, p.bullion_type is not null as has_bullion, p.bullion_type, p.bullion_weight::text`;
+  (jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight, 0) = 0 and coalesce(p.stone_weight, 0) = 0 and p.bullion_type is null) as is_gold, p.bullion_type is not null as has_bullion, p.bullion_type, p.bullion_weight::text,
+  p.pearl_weight::text, p.stone_weight::text, p.zircon_weight::text, (select coalesce(sum((d->>'carats')::numeric), 0) from jsonb_array_elements(p.diamonds) d)::text as diamond_carats`;
 
 /**
  * تتبع الطلب برابط خاص (بدون تسجيل دخول): عرض فقط للمرحلة التي وصل لها الطلب.

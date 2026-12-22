@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, fileUrl } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
-import { COLORS, METHODS, fmtW, fmtMoney } from '../../format.js';
+import { COLORS, METHODS, fmtW, fmtMoney, totalWeight, weightParts } from '../../format.js';
 import BullionPick from '../../components/BullionPick.jsx';
 import { Btn, Field, Input, Loader, Modal, Page, Select, Table, Textarea, useAction, useFetch, Badge, FilePicker, askConfirm, showAlert } from '../../ui.jsx';
 
@@ -147,7 +147,7 @@ export default function Products() {
               ? <Field label="رقم المنتج *"><Input value={f.sku || ''} onChange={(e) => setF({ ...f, sku: e.target.value })} dir="ltr" /></Field>
               : <Field label="رقم المنتج" hint="يُولَّد تلقائياً عند الحفظ حسب نوع القطعة"><Input value={nextSku || ''} readOnly dir="ltr" placeholder="اختر نوع القطعة أولاً" className="form-control bg-body-tertiary" /></Field>}
             <Field label="اسم المنتج *"><Input value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-            <Field label="وزن الذهب التقريبي (جم)" hint={f.bullion_type && Number(f.bullion_weight) > 0 ? `الوزن الإجمالي في المتجر: ${(Number(f.final_weight || f.approx_weight || 0) + Number(f.bullion_weight)).toFixed(3)} جم (مع ${f.bullion_type === 'coin' ? 'الجنيه' : 'السبيكة'})` : 'بدون الجنيه/السبيكة — تُضاف تلقائياً للوزن الإجمالي'}><Input dir="ltr" value={f.approx_weight || ''} onChange={(e) => setF({ ...f, approx_weight: e.target.value })} /></Field>
+            <Field label="وزن الذهب التقريبي (جم)" hint={weightParts(f).length > 1 ? `الوزن الإجمالي في المتجر: ${totalWeight(f).toFixed(3)} جم (${weightParts(f).map(([k]) => k).join(' + ')})` : 'الذهب فقط — الجنيه واللؤلؤ والأحجار والألماس تُضاف تلقائياً للوزن الإجمالي'}><Input dir="ltr" value={f.approx_weight || ''} onChange={(e) => setF({ ...f, approx_weight: e.target.value })} /></Field>
             <Field label="وزن الذهب النهائي (جم)"><Input dir="ltr" value={f.final_weight || ''} onChange={(e) => setF({ ...f, final_weight: e.target.value })} /></Field>
             <Field label="المقاسات (مفصولة بفاصلة)"><Input value={(f.sizes || []).join(',')} onChange={(e) => setF({ ...f, sizes: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></Field>
             <Field label="طريقة الأجرة"><Select value={f.labor_method || ''} onChange={(e) => setF({ ...f, labor_method: e.target.value })} placeholder="حسب قواعد الأجور" options={Object.entries(METHODS).filter(([k]) => k !== 'manual')} /></Field>
