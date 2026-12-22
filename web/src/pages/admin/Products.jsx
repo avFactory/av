@@ -231,6 +231,8 @@ function AudienceSection({ f, setF }) {
   );
 }
 
+// الأجرة الافتراضية للقطعة (ر.س قبل الضريبة)
+const BULLION_LABOR = { coin: '37', bar: '27' };
 const STONE_FIELDS = [['pearl_weight', 'اللؤلؤ', 'وزن اللؤلؤ (جم)'], ['stone_weight', 'الحجر', 'وزن الحجر (جم)'], ['zircon_weight', 'الزركون', 'وزن الزركون (جم)']];
 
 /** تفاصيل أحجار المنتج: الألماس يُختار من مخزون الألماس ويُحجز عند اعتماد الطلب، والباقي للعرض فقط */
@@ -250,7 +252,7 @@ function StonesSection({ f, setF }) {
         <div className="d-flex flex-wrap gap-2">
           <button type="button" className={`chip ${has ? 'on' : ''}`} onClick={() => setF({ ...f, has_diamonds: !has, diamonds: !has && !list.length ? [{ lot_id: '', carats: '', count: '' }] : list })}>💎 الألماس المخبري</button>
           {STONE_FIELDS.map(([k, l]) => <button key={k} type="button" className={`chip ${shown(k) ? 'on' : ''}`} onClick={() => setF({ ...f, [`show_${k}`]: !shown(k), [k]: shown(k) ? null : f[k], ...(k === 'pearl_weight' && !shown(k) && f.pearl_labor == null ? { pearl_labor: '3' } : {}) })}>{l}</button>)}
-          <button type="button" className={`chip ${f.bullion_type ? 'on' : ''}`} onClick={() => setF({ ...f, bullion_type: f.bullion_type ? null : 'coin', bullion_weight: f.bullion_type ? null : f.bullion_weight, bullion_labor: f.bullion_type ? null : (f.bullion_labor ?? '37') })}>🪙 السبائك</button>
+          <button type="button" className={`chip ${f.bullion_type ? 'on' : ''}`} onClick={() => setF({ ...f, bullion_type: f.bullion_type ? null : 'coin', bullion_weight: f.bullion_type ? null : f.bullion_weight, bullion_labor: f.bullion_type ? null : (f.bullion_labor ?? BULLION_LABOR.coin) })}>🪙 السبائك</button>
         </div>
         {has && (
           <div className="d-grid gap-2">
@@ -269,10 +271,15 @@ function StonesSection({ f, setF }) {
           </div>
         )}
         {f.bullion_type && <>
-          <BullionPick f={f} setF={setF} />
+          <BullionPick f={f} setF={(nf) => {
+            // الأجرة الافتراضية تتبع النوع (سبيكة 27، جنيه 37) ما لم تُعدَّل يدوياً
+            const dflt = (t) => BULLION_LABOR[t];
+            if (nf.bullion_type !== f.bullion_type && (nf.bullion_labor == null || nf.bullion_labor === '' || String(nf.bullion_labor) === dflt(f.bullion_type))) nf = { ...nf, bullion_labor: dflt(nf.bullion_type) };
+            setF(nf);
+          }} />
           <div className="grid g2">
             <Field label={`أجرة ${f.bullion_type === 'coin' ? 'الجنيه' : 'السبيكة'} للقطعة (ر.س قبل الضريبة)`} hint="تُضاف لأجور القطعة وتظهر بنداً مستقلاً في الفاتورة">
-              <Input dir="ltr" inputMode="decimal" value={f.bullion_labor ?? ''} onChange={(e) => setF({ ...f, bullion_labor: num(e.target.value) })} placeholder="37" /></Field>
+              <Input dir="ltr" inputMode="decimal" value={f.bullion_labor ?? ''} onChange={(e) => setF({ ...f, bullion_labor: num(e.target.value) })} placeholder={BULLION_LABOR[f.bullion_type]} /></Field>
           </div>
         </>}
         {STONE_FIELDS.some(([k]) => shown(k)) && (
