@@ -1279,3 +1279,8 @@ td b.child-no, .row-group td b { white-space: nowrap; }
 .bills-stats .bs.ok b { color: var(--bs-success); }
 tr.bill-overdue td { background: color-mix(in srgb, var(--bs-danger) 5%, transparent) !important; }
 tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
+
+/* المتجر: عرض أوسع على الشاشات الكبيرة (هوامش أقل) */
+.store-wide { max-width: 1760px; padding-inline: 24px; }
+.store-main .page, .store-page-w { max-width: 1760px; }
+@media (min-width: 1600px) { .store-main .products { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } }
