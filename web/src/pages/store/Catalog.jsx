@@ -85,7 +85,7 @@ export default function Catalog() {
                 <span className="small muted">{p.sku} · {p.product_type} · عيار {p.karats.join('/')}</span>
                 <span className="d-flex flex-wrap gap-1">{catBadges(p).map((c) => <span key={c} className={`badge rounded-pill fw-normal ${c === 'خاص بك' ? 'badge-excl' : 'text-bg-light border'}`}>{c === 'خاص بك' ? '★ ' : ''}{c}</span>)}</span>
                 <span className="small">الوزن الإجمالي {fmtW(totalWeight(p))} جم</span>
-                {p.labor && <span><span className="small muted">{p.labor.method === 'fixed' ? 'أجرة ثابتة للطلب' : 'أجرة القطعة'}</span> <b style={{ color: 'var(--gold-ink)' }}>{fmtMoney(p.labor.method === 'fixed' ? p.labor.rate : p.labor.estimate)}</b></span>}
+                {p.labor && <span><span className="small muted">{p.labor.method === 'fixed' ? 'أجرة ثابتة للطلب' : 'أجور القطعة'}</span> <b style={{ color: 'var(--gold-ink)' }}>{fmtMoney(p.labor.method === 'fixed' ? p.labor.rate : p.labor.estimate)}</b></span>}
                 {!approved && !seller && <span className="small muted">أجور التصنيع تظهر بعد تسجيل الدخول</span>}
                 <span className="small muted">{p.in_stock || (p.availability === 'available' && p.stock_qty > 0) ? (p.stock_qty ? `متوفر (${p.stock_qty})` : 'متوفر') : 'يصنع حسب الطلب'}</span>
               </div>
