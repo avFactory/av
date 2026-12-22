@@ -65,6 +65,14 @@ export async function buildLines(db, customerId, orderIds, extra, { allowEmpty =
     } else {
       lines.push({ order_id: o.id, kind: 'labor', description: `أجور تصنيع ${o.order_no} - ${o.title} (أجرة ثابتة)`, qty: '1', unit: 'طلب', unit_price: o.labor_rate });
     }
+    // أجور الجنيه/السبيكة (للقطعة) واللؤلؤ (لكل حبة) — بنود مستقلة في الفاتورة
+    if (o.bullion_type && Number(o.bullion_labor) > 0) {
+      const coin = o.bullion_type === 'coin';
+      lines.push({ order_id: o.id, kind: 'labor', description: `أجور ${coin ? 'الجنيهات' : 'السبائك'} - ${o.order_no} - ${o.title}`, qty: String(o.quantity), unit: coin ? 'جنيه' : 'سبيكة', unit_price: o.bullion_labor });
+    }
+    if (Number(o.pearl_count) > 0 && Number(o.pearl_labor) > 0) {
+      lines.push({ order_id: o.id, kind: 'labor', description: `أجور تركيب اللؤلؤ - ${o.order_no} - ${o.title} (${o.pearl_count} حبة للقطعة)`, qty: String(Number(o.pearl_count) * Number(o.quantity)), unit: 'حبة', unit_price: o.pearl_labor });
+    }
     // أجور إضافية حسب مراحل المسار
     const stageRates = (await db.query(`select lr.*, s.name as stage_name from labor_rates lr join stages s on s.id=lr.stage_id
       join route_stages rs on rs.stage_id=lr.stage_id and rs.route_id=$1 where lr.active and lr.scope='stage'`, [o.route_id])).rows;

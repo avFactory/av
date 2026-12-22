@@ -7,7 +7,7 @@ import { HttpError, bad, conflict, forbidden, notFound, int, str, oneOf, weight 
 import { audit } from '../lib/audit.js';
 import { notifyPerm } from '../lib/notify.js';
 import { upload, registerFiles } from '../lib/uploads.js';
-import { resolveLabor, resolveLaborMany, laborAmount } from '../lib/labor.js';
+import { resolveLabor, resolveLaborMany, laborAmount, extraLabor } from '../lib/labor.js';
 import * as prod from '../lib/production.js';
 import * as ledger from '../lib/ledger.js';
 import { materialFor, orderColor } from './orders.js';
@@ -93,7 +93,7 @@ r.get('/products', async (req, res) => {
         or ($4='gold' and jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight,0) = 0 and p.bullion_type is null)
         or ($4='exclusive' and ${EXCLUSIVE}))`; // الذهب يشمل القطع المرصعة بالأحجار (لا يوجد تصنيف أحجار مستقل)
   const rows = await many(`select p.id, p.sku, p.name, p.product_type, p.karats, p.colors, p.approx_weight::text, p.final_weight::text, p.sizes,
-      p.stock_qty, p.availability, p.labor_method, p.labor_rate,
+      p.stock_qty, p.availability, p.labor_method, p.labor_rate, p.bullion_labor::text, p.pearl_count, p.pearl_labor::text,
       coalesce((select json_build_array(json_build_object('path', m.path, 'kind', m.kind)) from product_media m where m.product_id=p.id order by m.sort, m.id limit 1), '[]') as media,
       jsonb_array_length(p.diamonds) > 0 as has_diamond, coalesce(p.pearl_weight, 0) > 0 as has_pearl, coalesce(p.stone_weight, 0) > 0 as has_stone,
   (jsonb_array_length(p.diamonds) = 0 and coalesce(p.pearl_weight, 0) = 0 and coalesce(p.stone_weight, 0) = 0 and p.bullion_type is null) as is_gold, p.bullion_type is not null as has_bullion, p.bullion_type, p.bullion_weight::text,
@@ -105,7 +105,8 @@ r.get('/products', async (req, res) => {
   const labor = await resolveLaborMany(pool, req.user.customer_id, rows);
   for (const p of rows) {
     const l = labor.get(p.id);
-    p.labor = l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) } : null;
+    p.extra_labor = extraLabor(p);
+    p.labor = l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) + p.extra_labor, extra: p.extra_labor } : null;
     delete p.labor_method; delete p.labor_rate;
   }
   const total = offset === 0 ? (await one(`select count(*)::int n from products p where ${where}`, params)).n : undefined;
@@ -118,13 +119,14 @@ r.get('/products', async (req, res) => {
 r.get('/products/:id', async (req, res) => {
   const p = await one(`select p.id, p.sku, p.name, p.product_type, p.description, p.karats, p.colors, p.approx_weight::text, p.final_weight::text, p.sizes, p.stock_qty, p.availability,
       coalesce((select json_agg(json_build_object('path', m.path, 'kind', m.kind) order by m.sort, m.id) from product_media m where m.product_id=p.id), '[]') as media,
-      p.pearl_weight::text, p.stone_weight::text, p.zircon_weight::text, p.bullion_type, p.bullion_weight::text, ${EXCLUSIVE} as is_exclusive,
+      p.pearl_weight::text, p.stone_weight::text, p.zircon_weight::text, p.bullion_type, p.bullion_weight::text, p.bullion_labor::text, p.pearl_count, p.pearl_labor::text, ${EXCLUSIVE} as is_exclusive,
       coalesce((select json_agg(json_build_object('shape', s.name, 'size', l.size_label, 'color', l.color, 'clarity', l.clarity, 'carats', (d->>'carats')::numeric, 'count', (d->>'count')::int))
         from jsonb_array_elements(p.diamonds) d join stone_lots l on l.id=(d->>'lot_id')::int left join stone_shapes s on s.id=l.shape_id), '[]') as diamond_details
     from products p where p.id=$1 and p.active and ${visibleTo(2)}`, [int(req.params.id), req.user.customer_id ?? null]);
   if (!p) throw notFound('المنتج غير متوفر');
   const l = await resolveLabor(pool, { customer_id: req.user.customer_id, product_id: p.id, product_type: p.product_type });
-  p.labor = l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) } : null;
+  p.extra_labor = extraLabor(p);
+  p.labor = l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) + p.extra_labor, extra: p.extra_labor } : null;
   // مدة التنفيذ المتوقعة لهذا العميل (لا تُعرض للمتوفر في المخزون)
   const inStock = p.availability === 'available' && Number(p.stock_qty) > 0;
   p.lead_days = inStock ? null : await leadDays(pool, { category: p.diamond_details?.length ? 'diamond' : orderCategory(p), customerId: req.user.customer_id });
@@ -181,6 +183,10 @@ export async function placeStoreCart(db, req, items, who) {
       [who.customer_id, cartRef, p.id, p.product_type, p.name, await materialFor(db, karat), w ? (await db.query('select ($1::numeric * $2)::text v', [w, qty])).rows[0].v : null,
        str(it.size, 'المقاس'), qty, str(it.notes, 'ملاحظات'), labor?.method || null, labor?.rate || null,
        labor ? laborAmount(labor.method, labor.rate, w, 1) * (labor.method === 'fixed' ? 1 : qty) : null, req.user.id, p.route_id, who.branch_id || null, orderColor(color), JSON.stringify(p.diamonds || []), p.pearl_weight, p.stone_weight, p.zircon_weight, itemNo, p.bullion_type, p.bullion_weight])).rows[0];
+    // أجور الجنيه واللؤلؤ تنتقل مع الطلب وتُضاف لتقدير أجوره
+    const extra = extraLabor(p);
+    await db.query('update orders set bullion_labor=$2, pearl_count=$3, pearl_labor=$4, labor_estimate=case when $5::numeric > 0 then coalesce(labor_estimate, 0) + $5::numeric * quantity else labor_estimate end where id=$1',
+      [o.id, p.bullion_labor, p.pearl_count, p.pearl_labor, extra]);
     const stock = cartRef === refs.stock;
     await prod.logStage(db, o.id, null, 'created', req.user.id, `طلب من المتجر (${cartRef})${who.seller ? ` بواسطة ${who.seller}` : ''} — ${stock ? 'متوفر في المخزون' : 'يحتاج تصنيع'}`, true);
     // المتوفر في المخزون لا يحتاج مدة تنفيذ
@@ -223,7 +229,7 @@ r.get('/orders/:id/reorder', async (req, res) => {
       const min = (Array.isArray(p.diamonds) && p.diamonds.length) ? mins.diamond : mins.gold;
       items.push({ product_id: p.id, name: p.name, sku: p.sku, product_type: p.product_type, karat: x.karat, color: p.colors.includes(x.color) ? x.color : p.colors[0],
         size: p.sizes.includes(String(x.size)) ? x.size : '', quantity: Math.max(min, x.quantity), min, notes: x.notes || '', image: x.image,
-        labor: l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) } : null,
+        labor: l ? { method: l.method, rate: l.rate, estimate: laborAmount(l.method, l.rate, p.final_weight || p.approx_weight, 1) + extraLabor(p), extra: extraLabor(p) } : null,
         stock: p.availability === 'available' ? Number(p.stock_qty) || 0 : 0 });
     } else {
       const min = mins.diamond;

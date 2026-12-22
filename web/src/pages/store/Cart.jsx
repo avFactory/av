@@ -57,7 +57,12 @@ export default function Cart() {
   const remove = (n) => { const it = cart[n]; if (it.kind === 'custom') delFiles(it.key); setCart(cart.filter((_, j) => j !== n)); };
   const minOf = (x) => x.min || (x.kind === 'custom' ? (lookups?.settings?.min_order?.diamond ?? 2) : 1);
   const setQty = (n, q) => setCart(cart.map((x, j) => (j === n ? { ...x, quantity: Math.max(minOf(x), Math.min(9999, Number(q) || minOf(x))) } : x)));
-  const lineLabor = (i) => (i.labor?.estimate ? Number(i.labor.estimate) * (i.labor.method === 'fixed' ? 1 : Number(i.quantity) || 1) : 0);
+  // الأجرة الثابتة للطلب مرة واحدة، أما أجور الجنيه/اللؤلؤ فلكل قطعة
+  const lineLabor = (i) => {
+    if (!i.labor?.estimate) return 0;
+    const q = Number(i.quantity) || 1, extra = Number(i.labor.extra) || 0;
+    return i.labor.method === 'fixed' ? Number(i.labor.estimate) - extra + extra * q : Number(i.labor.estimate) * q;
+  };
   const pieces = cart.reduce((a, i) => a + (Number(i.quantity) || 0), 0);
   const laborTotal = cart.reduce((a, i) => a + lineLabor(i), 0);
   const byType = cart.reduce((m, i) => { const t = i.kind === 'custom' ? 'تصميم خاص' : (i.product_type || 'منتجات'); m[t] = (m[t] || 0) + (Number(i.quantity) || 0); return m; }, {});

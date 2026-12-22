@@ -1391,3 +1391,30 @@ test('الفواتير المتكررة: توليد الاستحقاقات، ا�
   assert.equal((await pool.query("select count(*)::int n from bill_occurrences where bill_id=$1 and status='pending' and due_date >= current_date", [rent.data.id])).rows[0].n, 0);
   assert.equal((await call('DELETE', `/finance/bills/${elec.data.id}`)).status, 200, 'بدون مدفوعات يُحذف');
 });
+
+test('أجور الجنيه (للقطعة) واللؤلؤ (لكل حبة): تُحفظ مع المنتج، تنتقل للطلب، تُضاف للتقدير، وتظهر بنوداً مستقلة في الفاتورة', async () => {
+  const fd = new FormData();
+  Object.entries({ name: 'عقد جنيه ولؤلؤ', product_type: 'عقد', karats: '18', approx_weight: '2.4', labor_method: 'per_gram', labor_rate: '49',
+    bullion_type: 'coin', bullion_weight: '1', bullion_labor: '37', pearl_weight: '0.5', pearl_count: '5', pearl_labor: '3', allow_similar: '1' }).forEach(([k, v]) => fd.append(k, v));
+  const pr = await (await fetch(base + '/api/catalog/products', { method: 'POST', headers: { cookie }, body: fd })).json();
+  assert.ok(pr.id, JSON.stringify(pr));
+  const p = (await pool.query('select bullion_labor::float bl, pearl_count, pearl_labor::float pl from products where id=$1', [pr.id])).rows[0];
+  assert.deepEqual([p.bl, p.pearl_count, p.pl], [37, 5, 3]);
+  // قيمة غير صالحة مرفوضة
+  const bad = new FormData(); Object.entries({ name: 'x', product_type: 'عقد', karats: '18', pearl_weight: '1', pearl_count: '-2', allow_similar: '1' }).forEach(([k, v]) => bad.append(k, v));
+  assert.equal((await fetch(base + '/api/catalog/products', { method: 'POST', headers: { cookie }, body: bad })).status, 400);
+  // طلب من المنتج: الأجور الإضافية تنتقل وتُضاف للتقدير (5 قطع)
+  const cust = (await call('POST', '/admin/customers', { shop_name: 'محل الأجور الإضافية' })).data.id;
+  const o = (await call('POST', '/orders', { product_id: pr.id, title: 'عقد جنيه ولؤلؤ', product_type: 'عقد', karat: 18, quantity: 5, customer_id: cust, labor_method: 'per_gram', labor_rate: '49', approx_weight: '2.4' })).data;
+  const ord = (await pool.query('select bullion_labor::float bl, pearl_count, pearl_labor::float pl, labor_estimate::float est from orders where id=$1', [o.id])).rows[0];
+  assert.deepEqual([ord.bl, ord.pearl_count, ord.pl], [37, 5, 3]);
+  assert.equal(ord.est, +(49 * 2.4 + 37 * 5 + 5 * 3 * 5).toFixed(2), 'أجرة الذهب + 5 جنيهات + 25 حبة');
+  // الفاتورة: بند الذهب + بند الجنيهات + بند اللؤلؤ
+  await pool.query("update orders set final_weight=12, status='ready' where id=$1", [o.id]);
+  const prev = await call('POST', '/finance/invoices/preview', { customer_id: cust, order_ids: [o.id] });
+  assert.equal(prev.status, 200, JSON.stringify(prev.data));
+  const lines = prev.data.lines.map((l) => [l.unit, Number(l.qty), Number(l.unit_price), Number(l.amount)]);
+  assert.deepEqual(lines.find((l) => l[0] === 'جنيه'), ['جنيه', 5, 37, 185]);
+  assert.deepEqual(lines.find((l) => l[0] === 'حبة'), ['حبة', 25, 3, 75]);
+  assert.ok(lines.find((l) => l[0] === 'جرام'), 'بند أجرة الذهب');
+});

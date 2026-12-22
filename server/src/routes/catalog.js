@@ -11,6 +11,7 @@ import { upload, registerFiles } from '../lib/uploads.js';
 import { nextSku, PRODUCT_TYPES } from '../lib/sku.js';
 import { assertNoDuplicate } from '../lib/productDup.js';
 import { parseDiamonds, optW } from '../lib/stoneReserve.js';
+import { extraLaborVals } from '../lib/labor.js';
 
 const r = Router();
 const arr = (v) => (Array.isArray(v) ? v : typeof v === 'string' && v ? v.split(',').map((x) => x.trim()).filter(Boolean) : []);
@@ -120,6 +121,7 @@ r.post('/products', requirePerm('products.manage'), upload.array('files', 20), a
     const p = (await db.query(`insert into products(sku, name, product_type, description, karats, colors, approx_weight, final_weight, sizes, labor_method, labor_rate, availability, route_id, active,
         diamonds, pearl_weight, stone_weight, zircon_weight, bullion_type, bullion_weight, allowed_customer_ids, allowed_tier_ids)
       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) returning *`, vals).catch((e) => { if (e.code === '23505') throw bad('رقم المنتج مستخدم'); throw e; })).rows[0];
+    await db.query('update products set bullion_labor=$2, pearl_count=$3, pearl_labor=$4 where id=$1', [p.id, ...extraLaborVals(req.body, vals[18])]);
     const files = await registerFiles(db, req.files, req.user.id);
     const ids = [];
     for (const [i, f] of files.entries()) ids.push((await db.query('insert into product_media(product_id, path, kind, sort, sha256, dhash, hash_v) values ($1,$2,$3,$4,$5,$6,2) returning id', [p.id, f.path, f.mime?.startsWith('video') ? 'video' : 'image', i, hashes[i]?.sha || null, hashes[i]?.dhash || null])).rows[0].id);
@@ -141,6 +143,7 @@ r.put('/products/:id', requirePerm('products.manage'), upload.array('files', 20)
       labor_method=$11, labor_rate=$12, availability=$13, route_id=$14, active=$15,
       diamonds=$16, pearl_weight=$17, stone_weight=$18, zircon_weight=$19, bullion_type=$20, bullion_weight=$21,
       allowed_customer_ids=$22, allowed_tier_ids=$23 where id=$1`, [id, ...vals]).catch((e) => { if (e.code === '23505') throw bad('رقم المنتج مستخدم'); throw e; });
+    await db.query('update products set bullion_labor=$2, pearl_count=$3, pearl_labor=$4 where id=$1', [id, ...extraLaborVals(req.body, vals[18])]);
     const files = await registerFiles(db, req.files, req.user.id);
     const ids = [];
     for (const [i, f] of files.entries()) ids.push((await db.query('insert into product_media(product_id, path, kind, sort, sha256, dhash, hash_v) values ($1,$2,$3,99,$4,$5,2) returning id', [id, f.path, f.mime?.startsWith('video') ? 'video' : 'image', hashes[i]?.sha || null, hashes[i]?.dhash || null])).rows[0].id);

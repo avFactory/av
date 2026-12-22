@@ -43,7 +43,10 @@ export default function Products() {
       fd.append(k, Array.isArray(v) ? v.join(',') : v);
     }
     fd.append('diamonds', JSON.stringify(f.has_diamonds === false ? [] : (f.diamonds || []).filter((d) => d.lot_id)));
-    for (const k of ['pearl_weight', 'stone_weight', 'zircon_weight', 'bullion_type', 'bullion_weight']) if (f[k] == null) fd.append(k, '');
+    for (const k of ['pearl_weight', 'stone_weight', 'zircon_weight', 'bullion_type', 'bullion_weight', 'bullion_labor', 'pearl_count', 'pearl_labor']) if (f[k] == null) fd.append(k, '');
+    // اللؤلؤ غير مفعّل: لا عدد حبات ولا أجرة
+    const pearlOn = f.show_pearl_weight ?? (f.pearl_weight != null && f.pearl_weight !== '');
+    if (!pearlOn) { fd.set('pearl_count', ''); fd.set('pearl_labor', ''); }
     if (!isRestricted(f)) { fd.set('allowed_customer_ids', ''); fd.set('allowed_tier_ids', ''); }
     for (const x of f.files || []) fd.append('files', x);
     if (f.main?.new != null) fd.append('main_new', String(f.main.new)); else if (f.main?.media) fd.append('main_media', String(f.main.media));
@@ -246,8 +249,8 @@ function StonesSection({ f, setF }) {
       <div className="card-body d-grid gap-3">
         <div className="d-flex flex-wrap gap-2">
           <button type="button" className={`chip ${has ? 'on' : ''}`} onClick={() => setF({ ...f, has_diamonds: !has, diamonds: !has && !list.length ? [{ lot_id: '', carats: '', count: '' }] : list })}>💎 الألماس المخبري</button>
-          {STONE_FIELDS.map(([k, l]) => <button key={k} type="button" className={`chip ${shown(k) ? 'on' : ''}`} onClick={() => setF({ ...f, [`show_${k}`]: !shown(k), [k]: shown(k) ? null : f[k] })}>{l}</button>)}
-          <button type="button" className={`chip ${f.bullion_type ? 'on' : ''}`} onClick={() => setF({ ...f, bullion_type: f.bullion_type ? null : 'coin', bullion_weight: f.bullion_type ? null : f.bullion_weight })}>🪙 السبائك</button>
+          {STONE_FIELDS.map(([k, l]) => <button key={k} type="button" className={`chip ${shown(k) ? 'on' : ''}`} onClick={() => setF({ ...f, [`show_${k}`]: !shown(k), [k]: shown(k) ? null : f[k], ...(k === 'pearl_weight' && !shown(k) && f.pearl_labor == null ? { pearl_labor: '3' } : {}) })}>{l}</button>)}
+          <button type="button" className={`chip ${f.bullion_type ? 'on' : ''}`} onClick={() => setF({ ...f, bullion_type: f.bullion_type ? null : 'coin', bullion_weight: f.bullion_type ? null : f.bullion_weight, bullion_labor: f.bullion_type ? null : (f.bullion_labor ?? '37') })}>🪙 السبائك</button>
         </div>
         {has && (
           <div className="d-grid gap-2">
@@ -265,10 +268,23 @@ function StonesSection({ f, setF }) {
             <div className="small text-body-secondary">عند اعتماد أي طلب لهذا المنتج يُخصم الألماس المخبري من المخزون (الوزن × عدد القطع) ويُحجز للطلب، ويُعاد للمخزون إذا أُلغي الطلب.</div>
           </div>
         )}
-        {f.bullion_type && <BullionPick f={f} setF={setF} />}
+        {f.bullion_type && <>
+          <BullionPick f={f} setF={setF} />
+          <div className="grid g2">
+            <Field label={`أجرة ${f.bullion_type === 'coin' ? 'الجنيه' : 'السبيكة'} للقطعة (ر.س قبل الضريبة)`} hint="تُضاف لأجور القطعة وتظهر بنداً مستقلاً في الفاتورة">
+              <Input dir="ltr" inputMode="decimal" value={f.bullion_labor ?? ''} onChange={(e) => setF({ ...f, bullion_labor: num(e.target.value) })} placeholder="37" /></Field>
+          </div>
+        </>}
         {STONE_FIELDS.some(([k]) => shown(k)) && (
           <div className="grid g3">
             {STONE_FIELDS.filter(([k]) => shown(k)).map(([k, , label]) => <Field key={k} label={label} hint="للعرض فقط"><Input dir="ltr" inputMode="decimal" value={f[k] ?? ''} onChange={(e) => setF({ ...f, [k]: num(e.target.value) })} /></Field>)}
+          </div>
+        )}
+        {shown('pearl_weight') && (
+          <div className="grid g3">
+            <Field label="عدد حبات اللؤلؤ في القطعة"><Input dir="ltr" inputMode="numeric" value={f.pearl_count ?? ''} onChange={(e) => setF({ ...f, pearl_count: e.target.value.replace(/\D/g, '') })} /></Field>
+            <Field label="أجرة حبة اللؤلؤ (ر.س قبل الضريبة)"><Input dir="ltr" inputMode="decimal" value={f.pearl_labor ?? ''} onChange={(e) => setF({ ...f, pearl_labor: num(e.target.value) })} placeholder="3" /></Field>
+            <Field label="أجور اللؤلؤ للقطعة"><div className="form-control bg-body-tertiary">{Number(f.pearl_count) > 0 && Number(f.pearl_labor) > 0 ? `${f.pearl_count} × ${Number(f.pearl_labor)} = ${(Number(f.pearl_count) * Number(f.pearl_labor)).toFixed(2)} ر.س` : '—'}</div></Field>
           </div>
         )}
       </div>

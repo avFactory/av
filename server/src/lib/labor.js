@@ -1,3 +1,4 @@
+import { HttpError } from './http.js';
 // أجور التصنيع فقط - لا يوجد أي ربط بسعر الذهب
 export async function resolveLabor(db, { customer_id, product_id, product_type }) {
   const cust = customer_id ? (await db.query('select tier_id from customers where id=$1', [customer_id])).rows[0] : null;
@@ -56,4 +57,24 @@ export async function resolveLaborMany(db, customerId, products) {
     out.set(p.id, best ? { method: best.method, rate: String(best.rate) } : null);
   }
   return out;
+}
+
+/** الأجور الإضافية للقطعة الواحدة: أجرة الجنيه/السبيكة + (عدد حبات اللؤلؤ × أجرة الحبة) — قبل الضريبة */
+export function extraLabor(x) {
+  const bullion = x?.bullion_type ? Number(x.bullion_labor) || 0 : 0;
+  const pearls = (Number(x?.pearl_count) || 0) * (Number(x?.pearl_labor) || 0);
+  return round2(bullion + pearls);
+}
+
+/** قراءة حقول الأجور الإضافية من نموذج المنتج/الطلب */
+export function extraLaborVals(b, bullionType) {
+  const num = (v, name) => {
+    if (v === undefined || v === null || v === '') return null;
+    const s = String(v).trim();
+    if (!/^\d{1,8}(\.\d{1,2})?$/.test(s)) throw new HttpError(400, `${name} غير صالح`);
+    return s;
+  };
+  const cnt = b.pearl_count === undefined || b.pearl_count === null || b.pearl_count === '' ? null : Number(b.pearl_count);
+  if (cnt !== null && (!Number.isInteger(cnt) || cnt < 0 || cnt > 100000)) throw new HttpError(400, 'عدد حبات اللؤلؤ غير صالح');
+  return [bullionType ? num(b.bullion_labor, 'أجرة الجنيه/السبيكة') : null, cnt, num(b.pearl_labor, 'أجرة حبة اللؤلؤ')];
 }

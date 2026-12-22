@@ -12,7 +12,7 @@ import { notifyCustomer, notifyPerm } from '../lib/notify.js';
 import { upload, registerFiles } from '../lib/uploads.js';
 import * as ledger from '../lib/ledger.js';
 import * as prod from '../lib/production.js';
-import { resolveLabor, laborAmount } from '../lib/labor.js';
+import { resolveLabor, laborAmount, extraLabor, extraLaborVals } from '../lib/labor.js';
 import { nextItemNo, orderCopyColumns, groupInfo, newGroupNo } from '../lib/orderGroups.js';
 import { applyDueDate, capacity } from '../lib/leadTime.js';
 import { bullionVals } from './catalog.js';
@@ -48,7 +48,7 @@ async function createStaffOrder(db, req, b, opts = {}) {
     : await resolveLabor(db, { customer_id: customerId, product_id: productId, product_type: productType });
   const qty = int(b.quantity ?? 1, 'الكمية', { min: 1 });
   const approx = b.approx_weight ? W(b.approx_weight, 'الوزن التقريبي') : product?.approx_weight || null;
-  const o = (await db.query(
+  let o = (await db.query(
     `insert into orders(order_no, cart_ref, customer_id, source, product_id, product_type, title, material_id, approx_weight, size, quantity, due_date, notes,
      status, route_id, design_approval_required, labor_method, labor_rate, labor_estimate, created_by, color, diamonds, pearl_weight, stone_weight, zircon_weight, bullion_type, bullion_weight)
      values (coalesce($24, next_doc_no('ORD')),$25,$1,'internal',$2,$3,$4,$5,$6,$7,$8,$9,$10,'approved',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) returning *`,
@@ -61,6 +61,16 @@ async function createStaffOrder(db, req, b, opts = {}) {
      ...(b.bullion_type !== undefined ? bullionVals(b) : [product?.bullion_type ?? null, product?.bullion_weight ?? null]), opts.orderNo || null, opts.cartRef || null]
   )).rows[0];
   if (branchId) { await db.query('update orders set branch_id=$2 where id=$1', [o.id, branchId]); o.branch_id = branchId; }
+  // أجور الجنيه واللؤلؤ من المنتج (أو من النموذج) تُضاف لتقدير أجور الطلب
+  {
+    const src = { bullion_type: o.bullion_type, bullion_labor: b.bullion_labor ?? product?.bullion_labor, pearl_count: b.pearl_count ?? product?.pearl_count, pearl_labor: b.pearl_labor ?? product?.pearl_labor };
+    const [bl, pc, pl] = extraLaborVals(src, o.bullion_type);
+    const extra = extraLabor({ bullion_type: o.bullion_type, bullion_labor: bl, pearl_count: pc, pearl_labor: pl });
+    if (bl !== null || pc !== null || pl !== null) {
+      o = (await db.query(`update orders set bullion_labor=$2, pearl_count=$3, pearl_labor=$4,
+          labor_estimate=case when $5::numeric > 0 and labor_method <> 'manual' then coalesce(labor_estimate, 0) + $5::numeric * quantity else labor_estimate end where id=$1 returning *`, [o.id, bl, pc, pl, extra])).rows[0];
+    }
+  }
   await prod.logStage(db, o.id, null, 'created', req.user.id, opts.cartRef ? `إنشاء الطلب (${opts.cartRef})` : 'إنشاء الطلب', true);
   // موعد التسليم التلقائي حسب الفئة وتصنيف العميل (إن لم يُحدد يدوياً)
   await applyDueDate(db, o.id);
@@ -336,7 +346,8 @@ r.post('/:id/quote', requirePerm('orders.quote'), async (req, res) => {
     const method = oneOf(req.body.labor_method, ['per_gram', 'per_piece', 'fixed'], 'طريقة الأجرة');
     const rate = money(req.body.labor_rate, 'الأجرة', { allowZero: true });
     const approx = req.body.approx_weight ? W(req.body.approx_weight, 'الوزن التقريبي') : o.approx_weight;
-    const estimate = laborAmount(method, rate, approx, o.quantity);
+    // أجور الجنيه واللؤلؤ للقطعة تُضاف للتقدير
+    const estimate = Math.round((laborAmount(method, rate, approx, o.quantity) + extraLabor(o) * Number(o.quantity || 1)) * 100) / 100;
     await db.query(`update orders set status='quoted', labor_method=$2, labor_rate=$3, approx_weight=$4, labor_estimate=$5, quote_note=$6,
                     quote_sent_at=now(), due_date=coalesce($7, due_date), design_approval_required=$8, updated_at=now() where id=$1`,
       [o.id, method, rate, approx, estimate, str(req.body.note, 'ملاحظات العرض'), req.body.due_date || null, req.body.design_approval_required !== false]);
