@@ -8,6 +8,7 @@ import { fmtW, fmtMoney, fmtDT } from '../../format.js';
 import { printGoldLabels, loadLabelCfg, saveLabelCfg, drawGoldLabel, moveCode } from '../../goldLabel.js';
 import { zebraPrinters } from '../../zebra.js';
 import { nameEn } from '../../translit.js';
+import { StonesBox, emptyStones, stonesFromMove, stonesPayload, pearlG, diamondCt, detailsText } from './Stones.jsx';
 
 const KARATS = [18, 21, 22, 24];
 const KIND = { worker: 'عامل', machine: 'مكينة' };
@@ -233,7 +234,7 @@ function PartyView({ id, onPrintCfg }) {
                   <td>{m.karat || ''}</td>
                   <td>{m.task || (m.dir === 'opening' ? 'رصيد افتتاحي' : m.dir === 'adjust' ? 'تسوية جرد' : '')}</td>
                   <td>{m.pieces ?? ''}</td>
-                  <td className="small text-nowrap">{stonesText(m)}</td>
+                  <td className="small">{stonesText(m)}{m.details && <div className="text-body-secondary">{detailsText(m.details)}</div>}</td>
                   <td className="small">{m.note}{m.voided_at && <div className="text-danger">ملغاة: {m.void_reason}</div>}</td>
                   <td className="small text-nowrap">{m.by_name}</td>
                   <td className="text-nowrap no-print">
@@ -268,7 +269,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [task, setTask] = useState(party.task_name || '');
   const [pieces, setPieces] = useState('');
   const [note, setNote] = useState(prefill.note || '');
-  const [st, setSt] = useState(() => Object.fromEntries(STONES.map(([k]) => [k, prefill[k] || ''])));
+  const [st, setSt] = useState(() => ({ ...emptyStones(), zircon_g: prefill.zircon_g || '', stone_g: prefill.stone_g || '', diaTotal: prefill.diamond_ct || '', pearl: { ...emptyStones().pearl, g2: prefill.pearl_g || '' } }));
   const autoKey = dir === 'in' ? 'auto' : 'autoOut';
   const [auto, setAuto] = useState(() => loadLabelCfg()[autoKey] !== false);
   const [run, busy] = useAction();
@@ -299,7 +300,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat));
       if (dir === 'in' && m.task && party.kind === 'worker' && m.party_id === party.id) setTask(m.task);
       setPieces(m.pieces ? String(m.pieces) : '');
-      setSt(Object.fromEntries(STONES.map(([k]) => [k, m[k] ? String(m[k]) : ''])));
+      setSt(stonesFromMove(m));
       setTimeout(() => ref.current?.select?.() || ref.current?.focus(), 0);
     });
   };
@@ -311,8 +312,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       setPref('gd_karat', karat);
       saveLabelCfg({ ...loadLabelCfg(), [autoKey]: auto });
       const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces,
-        note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...st });
-      setWeight(''); setPieces(''); setNote(''); setRefMove(null); setSt(Object.fromEntries(STONES.map(([k]) => [k, ''])));
+        note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...stonesPayload(st) });
+      setWeight(''); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
       (dir === 'in' ? codeRef : ref).current?.focus();
       onSaved(r);
     }, to ? `تم الاستلام والتحويل إلى ${to.name}` : dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
@@ -321,8 +322,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const targets = (all || []).filter((x) => x.active && x.id !== party.id && (!trQ || x.name.includes(trQ.trim()) || nameEn(x).toLowerCase().includes(trQ.trim().toLowerCase()) || (x.code || '').includes(trQ.trim())));
   const after = dir === 'out' ? party.balance + Number(weight || 0) : party.balance - Number(weight || 0);
   // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
-  const parts = [['ذهب', Number(weight) || 0], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', Number(st.pearl_g) || 0],
-    ['ألماس', (Number(st.diamond_ct) || 0) * 0.2, Number(st.diamond_ct) || 0]].filter(([, w]) => w > 0);
+  const parts = [['ذهب', Number(weight) || 0], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', pearlG(st)],
+    ['ألماس', diamondCt(st) * 0.2, diamondCt(st)]].filter(([, w]) => w > 0);
   const total = parts.reduce((a, [, w]) => a + w, 0);
   return (
     <form onSubmit={submit} className={`gd-form ${dir}`}>
@@ -363,15 +364,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
             <div className="chips">{active.map((t) => <button key={t.id} type="button" className={`chip ${task === t.name ? 'on' : ''}`} onClick={() => setTask(task === t.name ? '' : t.name)}>{t.name}</button>)}</div>
           </Field>
         )}
-        <div className="gd-stones">
-          {STONES.map(([k, l, u]) => (
-            <Field key={k} label={`${l} (${u === 'قيراط' ? 'قيراط' : 'جرام'})`}>
-              <Input dir="ltr" inputMode="decimal" placeholder="0" value={st[k]} onChange={(e) => setSt({ ...st, [k]: numOnly(e.target.value) })} />
-            </Field>
-          ))}
-        </div>
+        <StonesBox value={st} onChange={setSt} />
         <Field label="عدد القطع"><Input inputMode="numeric" dir="ltr" value={pieces} onChange={(e) => setPieces(e.target.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, ''))} /></Field>
-        <Field label="ملاحظة" className="gd-note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: عقود الملاذ، سلاسل…" /></Field>
       </div>
       <div className="gd-form-f">
         <div className="small text-body-secondary">الرصيد بعد الحفظ: <b>{g(after)}</b></div>
@@ -426,6 +420,7 @@ function MoveModal({ move, onClose, onOpen }) {
         <div>{move.dir === 'in' ? 'مستلم من' : 'مسلّم إلى'} <b>{move.party_name}</b>{move.karat ? ` · عيار ${move.karat}` : ''}{move.task ? ` · ${move.task}` : ''}</div>
         <div className="small text-body-secondary">{fmtDT(move.created_at)} · بواسطة {move.by_name || '—'}{move.pieces ? ` · ${move.pieces} قطعة` : ''}</div>
         {stonesText(move) && <div className="fw-semibold">{stonesText(move)}</div>}
+        {move.details && <div className="small">{detailsText(move.details)}</div>}
         {move.note && <div className="small">{move.note}</div>}
       </div>
       <div className="hrow gap wrap">

@@ -1438,6 +1438,11 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', zircon_g: '-1' })).status, 400);
   const sst = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
   assert.deepEqual(sst.stones_balance, { zircon_g: 0.5, stone_g: 0.2, pearl_g: 1.1, diamond_ct: 0.5 });
+  // التفاصيل: لؤلؤ خيط + حبات، وأصناف ألماس؛ المجموع يُحسب منها
+  const dt = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', details: { pearl: { cm: '40', g1: '12.5', n: '20', g2: '3.25' }, diamonds: [{ shape: 'round', size: '2.0', n: '10', ct: '0.3' }, { shape: 'heart', size: '5×5', n: '1', ct: '0.52' }] } })).data.move;
+  assert.deepEqual([dt.pearl_g, dt.diamond_ct, dt.details.diamonds.length, dt.details.pearl.cm], [15.75, 0.82, 2, 40]);
+  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: { diamonds: [{ shape: 'star', size: '1', ct: '1' }] } })).status, 400);
+  await pool.query("update gd_moves set voided_at=now(), void_reason='تجربة' where id=$1", [dt.id]);
   await call('POST', `/gold-desk/moves/${sp.move.id}/void`, { reason: 'تجربة' });
   await pool.query("update gd_moves set voided_at=now(), void_reason='تجربة' where party_id=$1 and weight=2 and dir='in'", [p.id]);
   assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '0' })).status, 400);
@@ -1454,7 +1459,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;

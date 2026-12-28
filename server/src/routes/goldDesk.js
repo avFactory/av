@@ -40,6 +40,27 @@ const dateArg = (v, name) => {
   return String(v);
 };
 
+const DIA_SHAPES = ['heart', 'round', 'pear', 'oval', 'marquise', 'square'];
+/** تنظيف تفاصيل الأحجار القادمة من الواجهة */
+function stoneDetails(d) {
+  if (!d || typeof d !== 'object') return null;
+  const pos = (v, name) => { const x = optW(v, name); return x === null || Number(x) === 0 ? null : Number(x); };
+  const out = {};
+  if (d.pearl && typeof d.pearl === 'object') {
+    const p = { cm: pos(d.pearl.cm, 'طول خيط اللؤلؤ'), g1: pos(d.pearl.g1, 'وزن خيط اللؤلؤ'), n: d.pearl.n ? int(d.pearl.n, 'عدد حبات اللؤلؤ', { min: 0 }) : null, g2: pos(d.pearl.g2, 'وزن حبات اللؤلؤ') };
+    if (Object.values(p).some((v) => v)) out.pearl = p;
+  }
+  if (Array.isArray(d.diamonds)) {
+    if (d.diamonds.length > 30) throw bad('أصناف الألماس كثيرة');
+    const list = d.diamonds.map((x) => ({
+      shape: oneOf(x?.shape, DIA_SHAPES, 'شكل الألماس'), size: str(x?.size, 'مقاس الألماس', { max: 20 }),
+      n: x?.n ? int(x.n, 'عدد حبات الألماس', { min: 0 }) : null, ct: pos(x?.ct, 'قيراط الألماس'),
+    })).filter((x) => x.n || x.ct);
+    if (list.length) out.diamonds = list;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 async function gramPrice(db) {
   const v = (await db.query("select value from settings where key='gd_gram_price'")).rows[0]?.value;
   return Number(v) > 0 ? Number(v) : DEFAULT_PRICE;
@@ -67,7 +88,7 @@ async function partyRow(db, id) {
   return p;
 }
 
-const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.ref_id, m.lot, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
+const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.ref_id, m.lot, m.details, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
   m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by`;
 const MOVE_FROM = `from gd_moves m left join users u on u.id = m.created_by left join users vu on vu.id = m.voided_by`;
 
@@ -149,6 +170,10 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
   const pieces = b.pieces === undefined || b.pieces === null || b.pieces === '' ? null : int(b.pieces, 'عدد القطع', { min: 0 });
   const note = str(b.note, 'ملاحظة', { max: 500 });
   // الأحجار (اختيارية): زركون/حجر/لؤلؤ بالجرام، ألماس بالقيراط
+  // التفاصيل: اللؤلؤ (خيط/حبات) وأصناف الألماس؛ إن وُجدت فهي مصدر المجموع
+  const details = stoneDetails(b.details);
+  if (details?.pearl) b.pearl_g = (details.pearl.g1 || 0) + (details.pearl.g2 || 0) || b.pearl_g;
+  if (details?.diamonds) b.diamond_ct = Math.round(details.diamonds.reduce((a, x) => a + (x.ct || 0), 0) * 1000) / 1000 || b.diamond_ct;
   const stones = [optW(b.zircon_g, 'وزن الزركون'), optW(b.stone_g, 'وزن الحجر'), optW(b.pearl_g, 'وزن اللؤلؤ'), optW(b.diamond_ct, 'قيراط الألماس')].map((v) => (v !== null && Number(v) === 0 ? null : v));
   const refId = b.ref_id ? int(b.ref_id, 'حركة التسليم') : null;
   const transferTo = b.transfer_to ? int(b.transfer_to, 'المحوَّل إليه') : null;
@@ -170,8 +195,8 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     }
     // نسبة خاصة بالعامل/المكينة تتقدم على نسبة المهنة
     if (p.loss_pct !== null) pct = Number(p.loss_pct);
-    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct, ref_id, lot)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`, [pid, d, weight, karat, task, d === 'in' ? pct : 0, pieces, nt, req.user.id, ...stones, ref, lot])).rows[0];
+    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct, ref_id, lot, details)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`, [pid, d, weight, karat, task, d === 'in' ? pct : 0, pieces, nt, req.user.id, ...stones, ref, lot, details])).rows[0];
     await audit(db, req, d === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
     return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
   };

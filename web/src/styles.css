@@ -1403,3 +1403,28 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-total, .gd-form.in .gd-total { background: none; border: 0; padding: 0; }
 
 .gd-reset { border: 1px dashed #b3261e; border-radius: 12px; padding: 10px; margin: 10px 0; }
+
+/* الأحجار: نفس ارتفاع خانة الذهب، والعناوين في الوسط */
+.gd-stones { align-items: start; }
+.gd-st { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gd-st > label { text-align: center; font-weight: 700; font-size: .9rem; }
+.gd-st-big { min-height: 64px; font-size: 1.5rem; font-weight: 800; text-align: center; }
+.gd-pearl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; height: 64px; }
+.gd-pearl input { height: 30px; min-height: 0; padding: 2px 6px; text-align: center; font-weight: 700; font-size: .95rem; }
+.gd-pearl input::placeholder { font-weight: 500; font-size: .78rem; }
+.gd-shapes { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+.gd-shape-w { position: relative; }
+.chip.sm { padding: 3px 10px; font-size: .82rem; min-height: 0; }
+.gd-sizes { position: absolute; top: calc(100% + 4px); inset-inline-end: 0; z-index: 40; width: 170px; max-height: 280px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 4px; }
+.gd-sizes-h { font-size: .75rem; font-weight: 800; opacity: .6; padding: 4px 6px; }
+.gd-sizes button { display: flex; width: 100%; justify-content: space-between; border: 0; background: none; padding: 6px 8px; border-radius: 6px; font: inherit; color: inherit; cursor: pointer; }
+.gd-sizes button:hover { background: var(--gold-soft); }
+.gd-sizes button small { opacity: .6; }
+.gd-dia { display: grid; grid-template-columns: 1fr 56px 78px auto; gap: 4px; align-items: center; }
+.gd-dia-n { font-weight: 700; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-dia input { text-align: center; padding: 2px 4px; }
+.gd-dia .btn-x { border: 0; background: none; font-weight: 800; cursor: pointer; }
+.gd-add-line { border: 0; background: none; color: var(--gold-ink, #8a6a2f); font-size: .8rem; font-weight: 700; text-decoration: underline; cursor: pointer; align-self: center; padding: 0; }
+.gd-u { position: relative; display: block; }
+.gd-u input { width: 100%; padding-inline-start: 28px !important; }
+.gd-u::after { content: attr(data-u); position: absolute; inset-inline-start: 7px; top: 50%; transform: translateY(-50%); font-size: .7rem; font-weight: 700; opacity: .55; pointer-events: none; }
