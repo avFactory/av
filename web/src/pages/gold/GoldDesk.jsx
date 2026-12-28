@@ -47,7 +47,7 @@ export default function GoldDesk() {
 // ------------------------------------------------------------------ الصفحة الرئيسية: العمال والمكائن
 function Home({ onLookup, onPrintCfg }) {
   const { can } = useAuth();
-  const manage = can('golddesk.manage');
+  const settings = can('golddesk.parties', 'golddesk.import');
   const { data: parties, error, reload } = useFetch('/gold-desk/parties', { live: ['gd_moves'] });
   const { data: sum, reload: reloadSum } = useFetch('/gold-desk/summary');
   const [q, setQ] = useState('');
@@ -69,7 +69,7 @@ function Home({ onLookup, onPrintCfg }) {
           <Btn kind="ghost" onClick={() => setModal('today')}>📋 حركات اليوم</Btn>
           <Btn kind="ghost" onClick={() => setModal('closings')}>⚖ تقارير الجرد</Btn>
           <Btn kind="ghost" onClick={onPrintCfg}>🖨 إعدادات الطباعة</Btn>
-          {manage && <Btn kind="ghost" onClick={() => setModal('settings')}>⚙ العمال والمهن</Btn>}
+          {settings && <Btn kind="ghost" onClick={() => setModal('settings')}>⚙ العمال والمهن</Btn>}
         </div>
       </div>
       <ErrorBox error={error} />
@@ -107,7 +107,7 @@ function Home({ onLookup, onPrintCfg }) {
       )}
       <TodayModal open={modal === 'today'} onClose={() => setModal(null)} />
       <ClosingsModal open={modal === 'closings'} onClose={() => setModal(null)} />
-      {manage && <SettingsModal open={modal === 'settings'} onClose={() => { setModal(null); reloadAll(); }} parties={parties || []} />}
+      {settings && <SettingsModal open={modal === 'settings'} onClose={() => { setModal(null); reloadAll(); }} parties={parties || []} />}
     </div>
   );
 }
@@ -124,7 +124,7 @@ function periodRange(p) {
 
 function PartyView({ id, onPrintCfg }) {
   const { can, me } = useAuth();
-  const manage = can('golddesk.manage');
+  const [canOut, canIn, canVoidAny, canClose, canEdit] = ['golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties'].map((x) => can(x));
   const [sp, setSp] = useSearchParams();
   const [period, setPeriod] = useState(() => pref('gd_period', 'month'));
   const [from, to] = periodRange(period);
@@ -157,7 +157,7 @@ function PartyView({ id, onPrintCfg }) {
     if ((move.dir === 'in' ? c.auto : c.autoOut) !== false) print(move);
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
-  const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (manage || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
+  const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
 
   if (error) return <div className="page container-fluid"><ErrorBox error={error} /></div>;
   if (!st) return <Loader />;
@@ -171,8 +171,8 @@ function PartyView({ id, onPrintCfg }) {
         </div>
         <div className="hrow gap wrap no-print">
           <Btn kind="ghost" onClick={onPrintCfg}>🖨 إعدادات الطباعة</Btn>
-          {manage && <Btn kind="ghost" onClick={() => setEditOpen(true)}>✎ تعديل</Btn>}
-          {manage && <Btn kind="ghost" onClick={() => setCloseOpen(true)}>⚖ جرد العامل</Btn>}
+          {canEdit && <Btn kind="ghost" onClick={() => setEditOpen(true)}>✎ تعديل</Btn>}
+          {canClose && <Btn kind="ghost" onClick={() => setCloseOpen(true)}>⚖ جرد العامل</Btn>}
         </div>
       </div>
 
@@ -184,17 +184,17 @@ function PartyView({ id, onPrintCfg }) {
         {stonesText(st.stones_balance) && <div><span>الأحجار عنده الآن</span><b className="small-b">{stonesText(st.stones_balance)}</b></div>}
       </div>
 
-      {p.active && (
-        <div className="gd-actions no-print">
-          <button type="button" className={`gd-big out ${dir === 'out' ? 'on' : ''}`} onClick={() => setDir(dir === 'out' ? null : 'out')}>
+      {p.active && (canOut || canIn) && (
+        <div className={`gd-actions no-print ${canOut && canIn ? '' : 'one'}`}>
+          {canOut && <button type="button" className={`gd-big out ${dir === 'out' ? 'on' : ''}`} onClick={() => setDir(dir === 'out' ? null : 'out')}>
             <span>📤</span><b>تسليم ذهب للعامل</b><small>يُسجَّل «عليه» ويُطبع الباركود</small>
-          </button>
-          <button type="button" className={`gd-big in ${dir === 'in' ? 'on' : ''}`} onClick={() => setDir(dir === 'in' ? null : 'in')}>
+          </button>}
+          {canIn && <button type="button" className={`gd-big in ${dir === 'in' ? 'on' : ''}`} onClick={() => setDir(dir === 'in' ? null : 'in')}>
             <span>📥</span><b>استلام ذهب من العامل</b><small>يُسجَّل «له» ويُطبع الباركود</small>
-          </button>
+          </button>}
         </div>
       )}
-      {dir && p.active && <MoveForm key={`${dir}-${id}`} dir={dir} party={p} tasks={tasks || []} prefill={prefill} onSaved={saved} onCancel={() => setDir(null)} />}
+      {dir && p.active && (dir === 'out' ? canOut : canIn) && <MoveForm key={`${dir}-${id}`} dir={dir} party={p} tasks={tasks || []} prefill={prefill} onSaved={saved} onCancel={() => setDir(null)} />}
 
       {last && (
         <div className={`gd-last ${last.dir}`}>
@@ -253,8 +253,8 @@ function PartyView({ id, onPrintCfg }) {
       )}
 
       <ReasonModal open={!!voidM} title={voidM ? `إلغاء الحركة ${voidM.no} (${g(voidM.weight)})` : ''} label="سبب الإلغاء" danger busy={busy} onClose={() => setVoidM(null)} onSubmit={doVoid} />
-      {manage && <CloseModal open={closeOpen} party={p} onClose={() => setCloseOpen(false)} onDone={() => { setCloseOpen(false); reload(); }} />}
-      {manage && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} />}
+      {canClose && <CloseModal open={closeOpen} party={p} onClose={() => setCloseOpen(false)} onDone={() => { setCloseOpen(false); reload(); }} />}
+      {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} />}
     </div>
   );
 }
@@ -335,6 +335,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
 
 // ------------------------------------------------------------------ مسح باركود وزن
 function MoveModal({ move, onClose, onOpen }) {
+  const { can } = useAuth();
   const { data: parties } = useFetch(move ? '/gold-desk/parties' : null);
   const [next, setNext] = useState('');
   const toast = useToast();
@@ -358,7 +359,7 @@ function MoveModal({ move, onClose, onOpen }) {
         <Btn kind="ghost" onClick={() => onOpen(move.party_id)}>فتح كشف {move.party_name}</Btn>
         <Btn kind="ghost" onClick={async () => { try { await printGoldLabels([move]); } catch (e) { toast(e.message, 'bad'); } }}>🖨 إعادة طباعة</Btn>
       </div>
-      {!move.voided_at && (
+      {!move.voided_at && can('golddesk.out') && (
         <div className="gd-forward">
           <b>تسليم هذا الوزن لعامل آخر</b>
           <SearchSelect value={next} onChange={setNext} placeholder="اختر العامل أو المكينة" options={(parties || []).filter((x) => x.id !== move.party_id).map((x) => [x.id, `${x.name}${x.kind === 'machine' ? ' (مكينة)' : ''}`])} />
@@ -516,6 +517,8 @@ function PartyModal({ open, party, tasks, onClose, onSaved }) {
 }
 
 function SettingsModal({ open, onClose, parties }) {
+  const { can } = useAuth();
+  const canEdit = can('golddesk.parties');
   const { data: tasks0, reload } = useFetch(open ? '/gold-desk/tasks' : null);
   const { data: sum } = useFetch(open ? '/gold-desk/summary' : null);
   const [tasks, setTasks] = useState([]);
@@ -533,7 +536,8 @@ function SettingsModal({ open, onClose, parties }) {
   const list = showOff ? all || [] : parties;
   return (
     <Modal open wide onClose={onClose} title="العمال والمهن">
-      <ImportBox onDone={() => { reloadAll(); onClose(); }} />
+      {can('golddesk.import') && <ImportBox onDone={() => { reloadAll(); onClose(); }} />}
+      {canEdit && <>
       <div className="card">
         <div className="card-header bg-transparent d-flex justify-content-between align-items-center"><b>العمال والمكائن</b>
           <div className="hrow gap"><label className="form-check m-0 small"><input type="checkbox" className="form-check-input" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> <span className="form-check-label">إظهار الموقوفين</span></label>
@@ -565,6 +569,7 @@ function SettingsModal({ open, onClose, parties }) {
           <div><Btn loading={busy} onClick={saveTasks}>حفظ المهن والسعر</Btn></div>
         </div>
       </div>
+      </>}
       <PartyModal open={add || !!edit} party={edit} tasks={tasks0 || []} onClose={() => { setAdd(false); setEdit(null); }} onSaved={() => { setAdd(false); setEdit(null); reloadAll(); onClose(); }} />
     </Modal>
   );

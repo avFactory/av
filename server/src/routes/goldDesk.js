@@ -12,8 +12,12 @@ import { audit } from '../lib/audit.js';
 import { sendXlsx } from '../lib/xlsx.js';
 
 const r = Router();
-const USE = requirePerm('golddesk.use', 'golddesk.manage');
-const MANAGE = requirePerm('golddesk.manage');
+const ALL = ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'];
+/** العرض متاح لمن لديه أي صلاحية في الصفحة */
+const USE = requirePerm(...ALL);
+const PARTIES = requirePerm('golddesk.parties');
+const CLOSE = requirePerm('golddesk.close');
+const IMPORT = requirePerm('golddesk.import');
 
 /** أثر الحركة على رصيد العامل */
 const DELTA = `(case m.dir when 'out' then m.weight when 'in' then -m.weight else m.weight end)`;
@@ -97,13 +101,13 @@ function partyVals(b) {
 }
 const dupName = (e) => { if (e.code === '23505') throw conflict('يوجد عامل/مكينة بنفس الاسم'); throw e; };
 
-r.post('/parties', MANAGE, async (req, res) => {
+r.post('/parties', PARTIES, async (req, res) => {
   const p = await one('insert into gd_parties(name, kind, code, task_id, loss_pct, note) values ($1,$2,$3,$4,$5,$6) returning id', partyVals(req.body)).catch(dupName);
   await audit(pool, req, 'golddesk.party_add', 'gd_party', p.id, { name: req.body.name });
   res.json(await partyRow(pool, p.id));
 });
 
-r.put('/parties/:id', MANAGE, async (req, res) => {
+r.put('/parties/:id', PARTIES, async (req, res) => {
   const id = int(req.params.id);
   const v = partyVals(req.body);
   const active = req.body.active === undefined ? true : req.body.active === true || req.body.active === 'true';
@@ -114,7 +118,7 @@ r.put('/parties/:id', MANAGE, async (req, res) => {
 });
 
 // ------------------------------------------------------------------ المهن ونسب العجز
-r.put('/tasks', MANAGE, async (req, res) => {
+r.put('/tasks', PARTIES, async (req, res) => {
   const list = Array.isArray(req.body.tasks) ? req.body.tasks : [];
   await tx(async (db) => {
     for (const [i, t] of list.entries()) {
@@ -135,10 +139,11 @@ r.put('/tasks', MANAGE, async (req, res) => {
 
 // ------------------------------------------------------------------ الحركات
 /** تسليم للعامل (out = عليه) أو استلام منه (in = له) */
-r.post('/moves', USE, async (req, res) => {
+r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
   const b = req.body;
   const partyId = int(b.party_id, 'العامل');
   const dir = oneOf(b.dir, ['out', 'in'], 'نوع الحركة');
+  if (!has(req, dir === 'out' ? 'golddesk.out' : 'golddesk.in')) throw forbidden(dir === 'out' ? 'ليست لديك صلاحية تسليم الذهب للعامل' : 'ليست لديك صلاحية استلام الذهب من العامل');
   const weight = W(b.weight, 'الوزن');
   const karat = optKarat(b.karat);
   const pieces = b.pieces === undefined || b.pieces === null || b.pieces === '' ? null : int(b.pieces, 'عدد القطع', { min: 0 });
@@ -167,7 +172,7 @@ r.post('/moves', USE, async (req, res) => {
 });
 
 /** إلغاء حركة خاطئة (لا حذف): صاحب الحركة خلال 15 دقيقة، أو من لديه صلاحية الإدارة */
-r.post('/moves/:id/void', USE, async (req, res) => {
+r.post('/moves/:id/void', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.void'), async (req, res) => {
   const id = int(req.params.id);
   const reason = str(req.body.reason, 'سبب الإلغاء', { required: true, max: 300 });
   const out = await tx(async (db) => {
@@ -176,7 +181,7 @@ r.post('/moves/:id/void', USE, async (req, res) => {
     if (m.voided_at) throw conflict('الحركة ملغاة مسبقاً');
     if (m.closing_id) throw conflict('لا يمكن إلغاء تسوية جرد');
     const own = m.created_by === req.user.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000;
-    if (!own && !has(req, 'golddesk.manage')) throw forbidden('إلغاء الحركة متاح لصاحبها خلال 15 دقيقة، أو للإدارة');
+    if (!own && !has(req, 'golddesk.void')) throw forbidden('إلغاء الحركة متاح لصاحبها خلال 15 دقيقة، أو للإدارة');
     await db.query('update gd_moves set voided_at=now(), voided_by=$2, void_reason=$3 where id=$1', [id, req.user.id, reason]);
     await audit(db, req, 'golddesk.void', 'gd_move', id, { no: m.no, weight: m.weight, dir: m.dir, reason });
     return m.party_id;
@@ -253,7 +258,7 @@ r.get('/parties/:id/statement.xlsx', USE, async (req, res) => {
 });
 
 // ------------------------------------------------------------------ الجرد
-r.post('/parties/:id/close', MANAGE, async (req, res) => {
+r.post('/parties/:id/close', CLOSE, async (req, res) => {
   const id = int(req.params.id);
   const counted = W(req.body.counted, 'الذهب الموجود عند العامل', { allowZero: true });
   const note = str(req.body.note, 'ملاحظة', { max: 500 });
@@ -334,7 +339,7 @@ export async function parseLedgerWorkbook(buffer, taskNames) {
   return out;
 }
 
-r.post('/import', MANAGE, sheetUpload.single('file'), async (req, res) => {
+r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
   if (!req.file) throw bad('ارفع ملف الإكسل');
   const tasks = await many('select id, name from gd_tasks');
   const sheets = await parseLedgerWorkbook(req.file.buffer, tasks.map((t) => t.name));

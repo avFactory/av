@@ -1486,6 +1486,19 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const imported = (await call('GET', '/gold-desk/parties')).data.find((x) => x.name === 'عامل مستورد');
   assert.equal(imported.balance, 32.5);
   assert.equal(imported.task_name, 'تركيب');
+  // صلاحيات مفصلة: موظف لديه «الاستلام» فقط
+  await pool.query("insert into roles(code, name) values ('gd_in_only', 'استلام فقط') on conflict do nothing");
+  await pool.query("insert into role_permissions(role_code, perm_code) values ('gd_in_only', 'golddesk.in') on conflict do nothing");
+  await pool.query("insert into users(username, password_hash, full_name, role_code) values ('gdin', $1, 'مستلم الذهب', 'gd_in_only')", [hashPassword('Gdin#2026xx')]);
+  const lr = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'gdin', password: 'Gdin#2026xx' }) });
+  const ck = lr.headers.get('set-cookie').split(';')[0];
+  const as = (m, u, b) => fetch(base + '/api' + u, { method: m, headers: { cookie: ck, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.status);
+  assert.equal(await as('GET', '/gold-desk/parties'), 200, 'العرض متاح');
+  assert.equal(await as('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '1' }), 200, 'الاستلام مسموح');
+  assert.equal(await as('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1' }), 403, 'التسليم ممنوع');
+  assert.equal(await as('POST', `/gold-desk/parties/${p.id}/close`, { counted: '1' }), 403, 'الجرد ممنوع');
+  assert.equal(await as('POST', '/gold-desk/parties', { name: 'x' }), 403, 'إضافة العمال ممنوعة');
+  assert.equal((await pool.query("select count(*)::int n from permissions where code like 'golddesk.%'")).rows[0].n, 7);
   const again = await up(true);
   assert.deepEqual([again.data.created, again.data.opened], [0, 0], 'لا يتكرر الرصيد الافتتاحي');
 });

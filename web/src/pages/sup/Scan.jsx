@@ -15,7 +15,7 @@ export default function Scan() {
   const nav = useNavigate();
   const scan = async (code) => {
     // باركود وزن من «تسليم واستلام الذهب» (G + الرقم)
-    if (/^G-?\d{3,9}$/i.test(String(code).trim()) && can('golddesk.use', 'golddesk.manage')) { nav(`/gold?code=${encodeURIComponent(String(code).trim())}`); return; }
+    if (/^G-?\d{3,9}$/i.test(String(code).trim()) && can('golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import')) { nav(`/gold?code=${encodeURIComponent(String(code).trim())}`); return; }
     try { setO(await api.get(`/sup/lookup?code=${encodeURIComponent(code)}`)); } catch (e) { setO(null); toast(e.message, 'bad'); } };
   const [sp] = useSearchParams();
   useEffect(() => { if (sp.get('code')) scan(sp.get('code')); }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps

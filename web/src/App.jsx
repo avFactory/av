@@ -160,8 +160,8 @@ export default function App() {
           <Route path="/admin/invoices/:id" element={S(<InvoiceView />, ['finance.view'])} />
           <Route path="/admin/payments" element={S(<Payments />, ['finance.view'])} />
           <Route path="/admin/expenses" element={S(<Expenses />, ['finance.view'])} />
-          <Route path="/gold" element={S(<GoldDesk />, ['golddesk.use', 'golddesk.manage'])} />
-          <Route path="/gold/:id" element={S(<GoldDesk />, ['golddesk.use', 'golddesk.manage'])} />
+          <Route path="/gold" element={S(<GoldDesk />, ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'])} />
+          <Route path="/gold/:id" element={S(<GoldDesk />, ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'])} />
           <Route path="/admin/reports" element={S(<Reports />, ['reports.view', 'loss.review'])} />
           <Route path="/admin/audit" element={S(<Audit />, ['audit.view'])} />
           <Route path="/admin/settings" element={S(<Settings />, ['settings.manage'])} />

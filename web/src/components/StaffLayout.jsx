@@ -8,7 +8,7 @@ import Bell from './Bell.jsx';
 
 const NAV = [
   ['المشرف', [
-    ['/gold', 'تسليم واستلام الذهب', ['golddesk.use', 'golddesk.manage']],
+    ['/gold', 'تسليم واستلام الذهب', ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import']],
     ['/sup', 'الرئيسية', ['custody.issue', 'custody.receive', 'custody.view_all'], true],
     ['/sup/issue', 'تسليم ذهب للعامل', ['custody.issue']],
     ['/sup/receive', 'استلام ذهب من العامل', ['custody.receive']],

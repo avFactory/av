@@ -1308,6 +1308,7 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-tile-foot { font-size: .75rem; color: var(--muted, #6e6b66); }
 .gd-code { font-size: .75rem; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; color: var(--muted, #6e6b66); font-weight: 500; direction: ltr; }
 .gd-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.gd-actions.one { grid-template-columns: 1fr; }
 .gd-big { border: 2px solid var(--line); background: var(--card); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; font: inherit; color: inherit; transition: all .15s; }
 .gd-big span { font-size: 1.8rem; line-height: 1; }
 .gd-big b { font-size: 1.15rem; }
