@@ -1558,6 +1558,20 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     assert.deepEqual([ed.opening, ed.balance], [12.5, Math.round((im.balance + 2.5) * 1000) / 1000]);
     await pool.query("update gd_parties set active=true");
   }
+  // حذف عامل مع حركاته (مع نسخة احتياطية)
+  {
+    const dp = (await call('POST', '/gold-desk/parties', { name: 'عامل للحذف' })).data;
+    const o = (await call('POST', '/gold-desk/moves', { party_id: dp.id, dir: 'out', weight: '3' })).data.move;
+    const other = (await call('POST', '/gold-desk/parties', { name: 'عامل يستلم المحوّل' })).data;
+    await call('POST', '/gold-desk/moves', { party_id: dp.id, dir: 'in', weight: '3', ref_id: o.id, transfer_to: other.id });
+    const nb = (await pool.query('select count(*)::int n from gd_resets')).rows[0].n;
+    const d = (await call('DELETE', `/gold-desk/parties/${dp.id}`)).data;
+    assert.deepEqual([d.deleted, d.moves], [true, 2]);
+    assert.equal((await pool.query('select count(*)::int n from gd_parties where id=$1', [dp.id])).rows[0].n, 0);
+    assert.equal((await pool.query('select count(*)::int n from gd_resets')).rows[0].n, nb + 1);
+    assert.equal((await call('GET', `/gold-desk/parties/${other.id}/statement`)).data.moves.length, 1, 'حركة الطرف الآخر باقية');
+    await call('DELETE', `/gold-desk/parties/${other.id}`);
+  }
   // بعد التصفير يُعاد الاستيراد فتنشأ الأرصدة الافتتاحية من جديد
   const re = await up(true);
   assert.ok(re.data.opened > 0);

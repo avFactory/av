@@ -126,6 +126,7 @@ function periodRange(p) {
 
 function PartyView({ id, onPrintCfg }) {
   const { can, me } = useAuth();
+  const nav = useNavigate();
   const [canOut, canIn, canVoidAny, canClose, canEdit] = ['golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties'].map((x) => can(x));
   const [sp, setSp] = useSearchParams();
   const [period, setPeriod] = useState(() => pref('gd_period', 'month'));
@@ -258,7 +259,7 @@ function PartyView({ id, onPrintCfg }) {
 
       <ReasonModal open={!!voidM} title={voidM ? `إلغاء الحركة ${voidM.no} (${g(voidM.weight)})` : ''} label="سبب الإلغاء" danger busy={busy} onClose={() => setVoidM(null)} onSubmit={doVoid} />
       {canClose && <CloseModal open={closeOpen} party={p} onClose={() => setCloseOpen(false)} onDone={() => { setCloseOpen(false); reload(); }} />}
-      {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} />}
+      {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} onDeleted={() => nav('/gold')} />}
     </div>
   );
 }
@@ -564,11 +565,16 @@ function TodayModal({ open, onClose }) {
 }
 
 // ------------------------------------------------------------------ الإعدادات: العمال والمهن والاستيراد
-function PartyModal({ open, party, tasks, onClose, onSaved }) {
+function PartyModal({ open, party, tasks, onClose, onSaved, onDeleted }) {
   const [f, setF] = useState({});
   const [run, busy] = useAction();
   useEffect(() => { if (open) setF(party ? { ...party, loss_pct: party.loss_pct ?? '' } : { kind: 'worker', name: '', code: '', task_id: '', loss_pct: '', note: '', active: true }); }, [open, party]);
   if (!open) return null;
+  const del = async () => {
+    const ok = await askConfirm(`حذف «${party.name}» نهائياً مع كل حركاته وتقارير جرده؟${party.balance ? `\nرصيده الحالي ${fmtW(party.balance)} جم سيُحذف من الإجمالي.` : ''}\n(تُحفظ نسخة احتياطية قبل الحذف)`, { danger: true, ok: 'حذف' });
+    if (!ok) return;
+    run(async () => { await api.del(`/gold-desk/parties/${party.id}`); (onDeleted || onSaved)(null); }, 'تم الحذف');
+  };
   const save = () => run(async () => {
     if (party && String(f.opening ?? '') !== String(party.opening ?? 0)) await api.put(`/gold-desk/parties/${party.id}/opening`, { weight: f.opening });
     const body = { name: f.name, name_en: f.name_en, kind: f.kind, code: f.code, task_id: f.task_id || null, loss_pct: f.loss_pct, note: f.note, active: f.active !== false };
@@ -592,7 +598,10 @@ function PartyModal({ open, party, tasks, onClose, onSaved }) {
         </Field>
       )}
       {party && <label className="form-check"><input type="checkbox" className="form-check-input" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> <span className="form-check-label">نشط (يظهر في القائمة)</span></label>}
-      <div className="hrow gap justify-content-end"><Btn kind="ghost" onClick={onClose}>إلغاء</Btn><Btn loading={busy} onClick={save}>حفظ</Btn></div>
+      <div className="hrow gap justify-content-between">
+        {party ? <Btn kind="danger" onClick={del}>🗑 حذف {party.kind === 'machine' ? 'المكينة' : 'العامل'}</Btn> : <span />}
+        <div className="hrow gap"><Btn kind="ghost" onClick={onClose}>إلغاء</Btn><Btn loading={busy} onClick={save}>حفظ</Btn></div>
+      </div>
     </Modal>
   );
 }

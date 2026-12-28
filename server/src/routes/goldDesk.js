@@ -139,6 +139,26 @@ r.put('/parties/:id', PARTIES, async (req, res) => {
   res.json(await partyRow(pool, id));
 });
 
+/** حذف عامل/مكينة مع حركاته وتقارير جرده؛ تُحفظ نسخة احتياطية في gd_resets قبل الحذف */
+r.delete('/parties/:id', PARTIES, async (req, res) => {
+  const id = int(req.params.id);
+  const out = await tx(async (db) => {
+    const p = (await db.query('select * from gd_parties where id=$1 for update', [id])).rows[0];
+    if (!p) throw notFound('العامل غير موجود');
+    const rows = async (sql) => (await db.query(`select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') j from (${sql}) x`, [id])).rows[0].j;
+    const backup = { parties: [p], moves: await rows('select * from gd_moves where party_id=$1'), closings: await rows('select * from gd_closings where party_id=$1') };
+    await db.query('insert into gd_resets(with_parties, moves, closings, parties, backup, created_by) values (true,$1,$2,1,$3,$4)', [backup.moves.length, backup.closings.length, backup, req.user.id]);
+    // فك الروابط من حركات أخرى (تحويل/باركود) تشير لحركات هذا العامل
+    await db.query('update gd_moves set ref_id=null where ref_id in (select id from gd_moves where party_id=$1)', [id]);
+    await db.query('delete from gd_moves where party_id=$1', [id]);
+    await db.query('delete from gd_closings where party_id=$1', [id]);
+    await db.query('delete from gd_parties where id=$1', [id]);
+    await audit(db, req, 'golddesk.party_delete', 'gd_party', id, { name: p.name, moves: backup.moves.length });
+    return { deleted: true, name: p.name, moves: backup.moves.length };
+  });
+  res.json(out);
+});
+
 /** تعديل الرصيد الافتتاحي: يُلغى السابق (يبقى في السجل) ويُسجَّل الجديد */
 r.put('/parties/:id/opening', PARTIES, async (req, res) => {
   const id = int(req.params.id);
