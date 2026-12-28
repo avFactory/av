@@ -367,6 +367,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
         )}
         <StonesBox value={st} onChange={setSt} dir={dir} />
         <Field label="عدد القطع"><Input inputMode="numeric" dir="ltr" value={pieces} onChange={(e) => setPieces(e.target.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, ''))} /></Field>
+        <Field label="ملاحظة" className="gd-note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: عقود الملاذ، سلاسل…" /></Field>
       </div>
       <div className="gd-form-f">
         <div className="small text-body-secondary">الرصيد بعد الحفظ: <b>{g(after)}</b></div>
