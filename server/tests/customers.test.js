@@ -31,6 +31,7 @@ function regForm(fields, skip = []) {
 before(async () => {
   await pool.query('drop schema public cascade; create schema public;');
   await migrate({ log: false });
+  await (await import('./_legacy.js')).grantLegacySupervisor(pool);
   // اختبارات قديمة بكميات صغيرة: أقل كمية للطلب 1 (التلقائي 5 و2 له اختبار مستقل)
   await pool.query(`insert into settings(key, value) values ('min_order', '{"gold":1,"diamond":1}') on conflict (key) do update set value=excluded.value`);
   server = createApp().listen(0);

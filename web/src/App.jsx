@@ -150,7 +150,7 @@ export default function App() {
           <Route path="/admin/customer-gold" element={S(<CustomerGold />, ['dashboard.view', 'finance.view', 'customers.view'])} />
           <Route path="/admin/submissions" element={S(<Submissions />, ['finance.view'])} />
           <Route path="/sup/schedule" element={S(<Schedule />, ['schedule.view'])} />
-          <Route path="/sup/shortages" element={S(<Shortages />, ['orders.view', 'custody.issue', 'custody.receive'])} />
+          <Route path="/sup/shortages" element={S(<Shortages />, ['shortages.view'])} />
           <Route path="/admin/findings" element={S(<Findings />, ['inventory.view', 'custody.issue', 'findings.manage'])} />
           <Route path="/admin/products" element={S(<Products />, ['products.manage'])} />
           <Route path="/admin/pricing" element={S(<Pricing />, ['pricing.manage', 'links.pricing', 'links.pricing_short'])} />

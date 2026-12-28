@@ -42,9 +42,9 @@ async function sign(page) {
     if (err) problems.push(`[alert] ${r}: ${await a.locator('.alert-bad').first().innerText()}`);
     if (['/sup', '/admin', '/orders/1', '/admin/stages', '/admin/inventory?tab=rec', '/sup/workers'].includes(r)) await a.screenshot({ path: SHOTS + 'admin' + r.replace(/[/?=]/g, '_') + '.png', fullPage: true });
   }
-  // 2) supervisor issue flow via UI
+  // 2) legacy custody issue flow via UI (production manager)
   const s = await newPage(browser, { width: 1280, height: 900 });
-  await login(s, 'demo_sup', 'Demo#2026');
+  await login(s, 'demo_pm', 'Demo#2026');
   await s.screenshot({ path: SHOTS + 'sup_home.png', fullPage: true });
   await s.click('.big-action.ba-issue');
   await s.fill('input[type=search]', 'تجريبي 6');
@@ -73,7 +73,7 @@ async function sign(page) {
   await s.screenshot({ path: SHOTS + 'sup_review.png', fullPage: true });
   // supervisor mobile
   const sm = await newPage(browser, { width: 390, height: 844 });
-  await login(sm, 'demo_sup', 'Demo#2026');
+  await login(sm, 'demo_pm', 'Demo#2026');
   await sm.screenshot({ path: SHOTS + 'sup_home_mobile.png', fullPage: true });
   // 4) worker mobile flow
   const wk = await newPage(browser, { width: 390, height: 844 });

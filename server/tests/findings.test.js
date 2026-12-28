@@ -27,6 +27,7 @@ const heldOf = async (w, mat) => n((await pool.query(`select coalesce(sum(st.act
 before(async () => {
   await pool.query('drop schema public cascade; create schema public;');
   await migrate({ log: false });
+  await (await import('./_legacy.js')).grantLegacySupervisor(pool);
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
   await call('POST', '/auth/login', { username: 'admin', password: 'Admin#2026pass' });
