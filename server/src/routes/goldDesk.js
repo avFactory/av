@@ -159,6 +159,23 @@ r.delete('/parties/:id', PARTIES, async (req, res) => {
   res.json(out);
 });
 
+/** دمج عامل/مكينة في آخر: تنتقل كل الحركات وتقارير الجرد للهدف ثم يُحذف المصدر */
+r.post('/parties/:id/merge', PARTIES, async (req, res) => {
+  const id = int(req.params.id), into = int(req.body.into, 'العامل المدموج فيه');
+  if (id === into) throw bad('اختر عاملاً آخر');
+  const out = await tx(async (db) => {
+    const ps = (await db.query('select * from gd_parties where id = any($1) for update', [[id, into]])).rows;
+    const src = ps.find((x) => x.id === id), dst = ps.find((x) => x.id === into);
+    if (!src || !dst) throw notFound('العامل غير موجود');
+    const moves = (await db.query('update gd_moves set party_id=$2 where party_id=$1', [id, into])).rowCount;
+    await db.query('update gd_closings set party_id=$2 where party_id=$1', [id, into]);
+    await db.query('delete from gd_parties where id=$1', [id]);
+    await audit(db, req, 'golddesk.party_merge', 'gd_party', into, { from: src.name, into: dst.name, moves });
+    return { into, name: dst.name, moves };
+  });
+  res.json({ ...out, party: await partyRow(pool, into) });
+});
+
 /** تعديل الرصيد الافتتاحي: يُلغى السابق (يبقى في السجل) ويُسجَّل الجديد */
 r.put('/parties/:id/opening', PARTIES, async (req, res) => {
   const id = int(req.params.id);
@@ -394,6 +411,25 @@ const num = (v) => { v = cellVal(v); if (typeof v === 'number') return v; const 
 const txt = (v) => { v = cellVal(v); return v == null ? '' : String(v).trim(); };
 
 /** يقرأ كل ورقة فيها عمود «عليه/عليها» و«له/لها»: الرصيد = مجموع عليه − مجموع له (قراءة متدفقة سريعة للملفات الكبيرة) */
+/** تطبيع الاسم للمقارنة: الهمزات والتاء المربوطة والياء والمسافات */
+const normName = (x) => String(x || '').trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و').replace(/^ال/, '').replace(/\s+/g, ' ');
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+/** أقرب الأسماء الموجودة لاسم جديد (نفس النوع) */
+function similar(name, kind, parties) {
+  const a = normName(name), a1 = a.split(' ')[0];
+  return parties.filter((p) => p.kind === kind).map((p) => {
+    const b = normName(p.name), b1 = b.split(' ')[0];
+    let d = lev(a, b);
+    if (a1.length >= 3 && (a1 === b1 || lev(a1, b1) <= 1)) d = Math.min(d, a1 === b1 ? 0.5 : 1);
+    return { id: p.id, name: p.name, d };
+  }).filter((x) => x.d <= Math.max(1, Math.floor(a.length / 4)) || x.d <= 1).sort((x, y) => x.d - y.d).slice(0, 3);
+}
+
 export async function parseLedgerWorkbook(buffer, taskNames) {
   const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from(buffer), { sharedStrings: 'cache', worksheets: 'emit', hyperlinks: 'ignore', styles: 'ignore', entries: 'emit' });
   const out = [];
@@ -475,9 +511,18 @@ r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
   const tasks = await many('select id, name from gd_tasks');
   const sheets = await parseLedgerWorkbook(req.file.buffer, tasks.map((t) => t.name));
   if (!sheets.length) throw bad('لم أجد في الملف أوراق عمال (عمود «عليه» و«له») ولا جدول «اسم العامل» مع الرصيد');
-  const parties = await many(`select p.id, lower(p.name) k, exists(select 1 from gd_moves m where m.party_id=p.id and m.dir='opening' and m.voided_at is null) as has_opening from gd_parties p`);
+  const parties = await many(`select p.id, p.name, p.kind, lower(p.name) k, exists(select 1 from gd_moves m where m.party_id=p.id and m.dir='opening' and m.voided_at is null) as has_opening from gd_parties p`);
   const byName = new Map(parties.map((p) => [p.k, p]));
-  for (const s of sheets) { const p = byName.get(s.name.toLowerCase()); s.party_id = p?.id || null; s.has_opening = !!p?.has_opening; }
+  const byId = new Map(parties.map((p) => [p.id, p]));
+  // ربط يدوي من المعاينة: «المفتاح=رقم العامل الموجود»
+  const map = new Map(String(req.body?.map || '').split('\n').filter(Boolean).map((l) => { const i = l.lastIndexOf('='); return [l.slice(0, i), Number(l.slice(i + 1))]; }));
+  const inFile = new Set(sheets.map((s) => s.name.toLowerCase()));
+  for (const s of sheets) {
+    const p = map.has(s.key) ? byId.get(map.get(s.key)) : byName.get(s.name.toLowerCase());
+    s.party_id = p?.id || null; s.party_name = p?.name || null; s.has_opening = !!p?.has_opening;
+    // اسم جديد قريب من اسم موجود (ليس في الملف) ← اقتراح ربط بدل إنشاء عامل مكرر
+    if (!p) s.suggest = similar(s.name, s.kind, parties.filter((x) => !inFile.has(x.k)));
+  }
   if (req.query.commit !== '1') return res.json({ sheets });
   const skip = new Set(String(req.body.skip || '').split('\n').filter(Boolean));
   const replace = new Set(String(req.body.replace || '').split('\n').filter(Boolean));
@@ -507,7 +552,7 @@ r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
     }
     if (prune) {
       // العمال والمكائن غير الموجودين في الملف: يُحذف من ليس له أي حركة، ويوقف من له حركات (لحفظ السجل)
-      const keep = sheets.map((s) => s.name.toLowerCase());
+      const keep = sheets.flatMap((s) => [s.name.toLowerCase(), (s.party_name || '').toLowerCase()]).filter(Boolean);
       removed = (await db.query('delete from gd_parties p where not (lower(p.name) = any($1)) and not exists (select 1 from gd_moves m where m.party_id=p.id) and not exists (select 1 from gd_closings c where c.party_id=p.id)', [keep])).rowCount;
       stopped = (await db.query('update gd_parties p set active=false where not (lower(p.name) = any($1)) and active', [keep])).rowCount;
     }

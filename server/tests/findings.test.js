@@ -1572,6 +1572,26 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     assert.equal((await call('GET', `/gold-desk/parties/${other.id}/statement`)).data.moves.length, 1, 'حركة الطرف الآخر باقية');
     await call('DELETE', `/gold-desk/parties/${other.id}`);
   }
+  // الأسماء المتقاربة: اقتراح الربط في المعاينة، والدمج اليدوي
+  {
+    const real = (await call('POST', '/gold-desk/parties', { name: 'سايون كانتي' })).data;
+    const wb3 = new ExcelJS.Workbook(); const w3 = wb3.addWorksheet('ش');
+    w3.addRow(['اسم العامل', 'الرصيد']); w3.addRow(['سابون', 314.75]);
+    const b3 = Buffer.from(await wb3.xlsx.writeBuffer());
+    const up3 = async (q, extra = {}) => { const fd = new FormData(); fd.append('file', new Blob([b3]), 'x.xlsx'); for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+      const r = await fetch(`${base}/api/gold-desk/import${q}`, { method: 'POST', headers: { cookie }, body: fd }); return (await r.json()); };
+    const pv3 = await up3('');
+    assert.equal(pv3.sheets[0].suggest[0].id, real.id, 'سابون ≈ سايون كانتي');
+    const c3 = await up3('?commit=1', { map: `ش:سابون=${real.id}`, replace: 'ش:سابون' });
+    assert.equal(c3.created, 0);
+    assert.equal((await call('GET', `/gold-desk/parties/${real.id}/statement`)).data.party.balance, 314.75);
+    // الدمج: عامل مكرر تنتقل حركاته للصحيح
+    const dup = (await call('POST', '/gold-desk/parties', { name: 'ريبون مكرر' })).data;
+    await call('POST', '/gold-desk/moves', { party_id: dup.id, dir: 'out', weight: '2' });
+    const mg = (await call('POST', `/gold-desk/parties/${dup.id}/merge`, { into: real.id })).data;
+    assert.deepEqual([mg.moves, mg.party.balance], [1, 316.75]);
+    await call('DELETE', `/gold-desk/parties/${real.id}`);
+  }
   // بعد التصفير يُعاد الاستيراد فتنشأ الأرصدة الافتتاحية من جديد
   const re = await up(true);
   assert.ok(re.data.opened > 0);

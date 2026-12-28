@@ -259,7 +259,7 @@ function PartyView({ id, onPrintCfg }) {
 
       <ReasonModal open={!!voidM} title={voidM ? `إلغاء الحركة ${voidM.no} (${g(voidM.weight)})` : ''} label="سبب الإلغاء" danger busy={busy} onClose={() => setVoidM(null)} onSubmit={doVoid} />
       {canClose && <CloseModal open={closeOpen} party={p} onClose={() => setCloseOpen(false)} onDone={() => { setCloseOpen(false); reload(); }} />}
-      {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} onDeleted={() => nav('/gold')} />}
+      {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} onDeleted={(t) => { setEditOpen(false); nav(t?.id ? `/gold/${t.id}` : '/gold'); }} />}
     </div>
   );
 }
@@ -568,6 +568,14 @@ function TodayModal({ open, onClose }) {
 function PartyModal({ open, party, tasks, onClose, onSaved, onDeleted }) {
   const [f, setF] = useState({});
   const [run, busy] = useAction();
+  const [into, setInto] = useState('');
+  const { data: others } = useFetch(open && party ? '/gold-desk/parties?all=1' : null);
+  useEffect(() => setInto(''), [open, party]);
+  const merge = async () => {
+    const t = (others || []).find((x) => String(x.id) === String(into));
+    if (!t || !(await askConfirm(`دمج «${party.name}» في «${t.name}»؟\nتنتقل كل حركاته (${fmtW(party.balance)} جم) إلى «${t.name}» ثم يُحذف «${party.name}».`, { ok: 'دمج' }))) return;
+    run(async () => { await api.post(`/gold-desk/parties/${party.id}/merge`, { into: t.id }); (onDeleted || onSaved)(t); }, 'تم الدمج');
+  };
   useEffect(() => { if (open) setF(party ? { ...party, loss_pct: party.loss_pct ?? '' } : { kind: 'worker', name: '', code: '', task_id: '', loss_pct: '', note: '', active: true }); }, [open, party]);
   if (!open) return null;
   const del = async () => {
@@ -598,6 +606,15 @@ function PartyModal({ open, party, tasks, onClose, onSaved, onDeleted }) {
         </Field>
       )}
       {party && <label className="form-check"><input type="checkbox" className="form-check-input" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> <span className="form-check-label">نشط (يظهر في القائمة)</span></label>}
+      {party && (
+        <div className="gd-merge">
+          <b>دمج مع عامل/مكينة أخرى</b> <small className="text-body-secondary">(للأسماء المكررة: تنتقل الحركات والرصيد ويُحذف هذا الاسم)</small>
+          <div className="hrow gap">
+            <SearchSelect value={into} onChange={setInto} placeholder="اختر الاسم الصحيح" options={(others || []).filter((x) => x.id !== party.id && x.kind === party.kind).map((x) => [x.id, `${x.name} — ${fmtW(x.balance)} جم`])} />
+            <Btn kind="ghost" disabled={!into} onClick={merge}>دمج</Btn>
+          </div>
+        </div>
+      )}
       <div className="hrow gap justify-content-between">
         {party ? <Btn kind="danger" onClick={del}>🗑 حذف {party.kind === 'machine' ? 'المكينة' : 'العامل'}</Btn> : <span />}
         <div className="hrow gap"><Btn kind="ghost" onClick={onClose}>إلغاء</Btn><Btn loading={busy} onClick={save}>حفظ</Btn></div>
@@ -697,6 +714,7 @@ function ImportBox({ onDone }) {
   const [prev, setPrev] = useState(null);
   const [skip, setSkip] = useState(new Set());
   const [prune, setPrune] = useState(false);
+  const [link, setLink] = useState({});
   const [run, busy] = useAction();
   const toast = useToast();
   const send = (commit) => run(async () => {
@@ -704,7 +722,9 @@ function ImportBox({ onDone }) {
     fd.append('file', file);
     if (commit) {
       fd.append('skip', [...skip].join('\n'));
-      fd.append('replace', prev.filter((s) => s.has_opening && !skip.has(s.key)).map((s) => s.key).join('\n'));
+      const linked = Object.entries(link).filter(([, v]) => v);
+      fd.append('map', linked.map(([k, v]) => `${k}=${v}`).join('\n'));
+      fd.append('replace', [...prev.filter((s) => s.has_opening && !skip.has(s.key)).map((s) => s.key), ...linked.map(([k]) => k)].join('\n'));
       fd.append('prune', prune ? '1' : '0');
     }
     const r = await api.post(`/gold-desk/import${commit ? '?commit=1' : ''}`, fd);
@@ -714,6 +734,8 @@ function ImportBox({ onDone }) {
     }
     setPrev(r.sheets);
     setSkip(new Set(r.sheets.filter((s) => s.has_opening).map((s) => s.key)));
+    // اسم قريب من اسم موجود: يُربط به افتراضياً بدل إنشاء عامل مكرر
+    setLink(Object.fromEntries(r.sheets.filter((s) => s.suggest?.length).map((s) => [s.key, String(s.suggest[0].id)])));
   });
   const chosen = (prev || []).filter((s) => !skip.has(s.key));
   const summary = (prev || []).some((s) => s.summary);
@@ -737,7 +759,14 @@ function ImportBox({ onDone }) {
                     <td>{s.name}</td><td>{KIND[s.kind]}</td>
                     {!summary && <><td>{s.task || (s.loss_pct != null ? `${s.loss_pct}%` : '—')}</td><td className="num">{fmtW(s.out)}</td><td className="num">{fmtW(s.in)}</td></>}
                     <td className="num"><b>{fmtW(s.balance)}</b></td>
-                    <td className="small">{s.has_opening ? (skip.has(s.key) ? 'له رصيد افتتاحي — حدّده لاستبداله' : 'يُستبدل رصيده الافتتاحي') : s.party_id ? 'موجود — يضاف رصيده' : 'جديد'}</td>
+                    <td className="small">
+                      {s.suggest?.length ? (
+                        <select className={`form-select form-select-sm ${link[s.key] ? 'border-warning' : ''}`} value={link[s.key] || ''} onChange={(e) => setLink({ ...link, [s.key]: e.target.value })}>
+                          {s.suggest.map((x) => <option key={x.id} value={x.id}>ربط بالموجود: {x.name}</option>)}
+                          <option value="">إنشاء عامل جديد</option>
+                        </select>
+                      ) : s.has_opening ? (skip.has(s.key) ? 'له رصيد افتتاحي — حدّده لاستبداله' : 'يُستبدل رصيده الافتتاحي') : s.party_id ? 'موجود — يضاف رصيده' : 'جديد'}
+                    </td>
                   </tr>
                 ))}</tbody>
               </table>
