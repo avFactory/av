@@ -8,16 +8,17 @@ const num = (v, int = false) => {
 const n = (v) => Number(v) || 0;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-/** أشكال الألماس ومقاساتها الشائعة مع الوزن التقريبي للحبة (قيراط) */
+/** أشكال الألماس ومقاساتها بنفس تسميات جدول مخزون الألماس */
+const MM = (list) => list.map((x) => `${x} mm`);
 export const DIAMOND_SHAPES = [
-  ['heart', 'قلب', [['3×3', 0.1], ['3.5×3.5', 0.15], ['4×4', 0.25], ['4.5×4.5', 0.33], ['5×5', 0.5], ['5.5×5.5', 0.6], ['6×6', 0.75], ['6.5×6.5', 1]]],
-  ['round', 'راوند', [['0.8', 0.003], ['0.9', 0.004], ['1.0', 0.005], ['1.1', 0.006], ['1.2', 0.008], ['1.3', 0.01], ['1.4', 0.011], ['1.5', 0.015], ['1.6', 0.017], ['1.7', 0.02], ['1.8', 0.025], ['1.9', 0.028], ['2.0', 0.03], ['2.2', 0.04], ['2.4', 0.05], ['2.5', 0.06], ['2.7', 0.07], ['3.0', 0.1], ['3.25', 0.14], ['3.5', 0.17], ['3.8', 0.2], ['4.1', 0.25], ['4.5', 0.33], ['4.8', 0.4], ['5.2', 0.5], ['5.5', 0.6], ['5.8', 0.7], ['6.0', 0.75], ['6.5', 1]]],
-  ['pear', 'دمعة', [['4×3', 0.12], ['5×3', 0.15], ['5×4', 0.25], ['6×4', 0.33], ['7×5', 0.5], ['8×5', 0.65], ['9×6', 1], ['10×7', 1.5]]],
-  ['oval', 'اوفال', [['4×3', 0.15], ['5×3', 0.2], ['5×4', 0.33], ['6×4', 0.45], ['7×5', 0.75], ['8×6', 1], ['9×7', 1.5]]],
-  ['marquise', 'ماركيز', [['4×2', 0.07], ['5×2.5', 0.12], ['6×3', 0.2], ['7×3.5', 0.3], ['8×4', 0.4], ['10×5', 0.75], ['12×6', 1.25]]],
-  ['square', 'مربع', [['1.5', 0.03], ['2.0', 0.06], ['2.5', 0.12], ['3.0', 0.2], ['3.5', 0.3], ['4.0', 0.4], ['4.5', 0.55], ['5.0', 0.75], ['5.5', 1]]],
+  ['round', 'راوند', [...MM(['1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '2', '2.8']), '0.1', '0.15', '0.25', '0.5', '1']],
+  ['oval', 'اوفال', ['0.25', '0.5', '1', '2', '3', '4', '5']],
+  ['pear', 'دمعة', ['0.1', '0.16', '0.25', '0.3', '0.5', '1', '2', '2.5', '3', '5', '6']],
+  ['heart', 'قلب', ['0.25', '0.5', '1', '2', '3']],
+  ['marquise', 'ماركيز', ['0.25', '0.5', '1', '2', '3', '5']],
+  ['square', 'مربع', ['1', '2']],
 ];
-const SHAPE = Object.fromEntries(DIAMOND_SHAPES.map(([k, l, sizes]) => [k, { l, sizes: Object.fromEntries(sizes) }]));
+const SHAPE = Object.fromEntries(DIAMOND_SHAPES.map(([k, l]) => [k, { l }]));
 export const shapeName = (k) => SHAPE[k]?.l || k;
 
 export const emptyStones = () => ({ zircon_g: '', stone_g: '', pearl: { cm: '', g1: '', n: '', g2: '' }, dia: [], diaTotal: '' });
@@ -72,9 +73,9 @@ function Sizes({ shape, onPick, onClose }) {
   const [, l, sizes] = DIAMOND_SHAPES.find(([k]) => k === shape);
   return (
     <div className="gd-sizes" ref={ref}>
-      <div className="gd-sizes-h">مقاسات {l} (مم)</div>
-      {sizes.map(([s, ct]) => (
-        <button key={s} type="button" onClick={() => onPick(s)}><span dir="ltr">{s}</span><small dir="ltr">≈ {ct} ct</small></button>
+      <div className="gd-sizes-h">مقاسات {l}</div>
+      {sizes.map((s) => (
+        <button key={s} type="button" onClick={() => onPick(s)}><span>{l} <b dir="ltr">{s}</b></span></button>
       ))}
     </div>
   );
@@ -112,17 +113,19 @@ export function StonesBox({ value: v, onChange }) {
       </div>
       <div className="gd-st">
         <label>ألماس (قيراط)</label>
-        <input className="form-control gd-st-big" dir="ltr" inputMode="decimal" placeholder="0" readOnly={v.dia.length > 0}
-          value={v.dia.length ? (ct ? String(ct) : '') : v.diaTotal} onChange={(e) => set({ diaTotal: num(e.target.value) })} title={v.dia.length ? 'مجموع الأصناف' : ''} />
+        {!v.dia.length && n(v.diaTotal) > 0 && (
+          <div className="gd-dia-old">ألماس مسجّل سابقاً: <b dir="ltr">{v.diaTotal} ct</b> <button type="button" className="btn-x" onClick={() => set({ diaTotal: '' })}>×</button></div>
+        )}
         {v.dia.map((x, i) => (
           <div key={i} className="gd-dia">
             <span className="gd-dia-n">{shapeName(x.shape)} <small dir="ltr">{x.size}</small></span>
             <input className="form-control form-control-sm" dir="ltr" inputMode="numeric" placeholder="عدد" value={x.n} onChange={(e) => setD(i, { n: num(e.target.value, true) })} />
             <input className="form-control form-control-sm" dir="ltr" inputMode="decimal" value={x.ct} onChange={(e) => setD(i, { ct: num(e.target.value) })}
-              placeholder={n(x.n) && SHAPE[x.shape]?.sizes[x.size] ? `≈${r3(n(x.n) * SHAPE[x.shape].sizes[x.size])} ct` : 'قيراط'} />
+              placeholder="قيراط" />
             <button type="button" className="btn-x" title="حذف" onClick={() => set({ dia: v.dia.filter((_, j) => j !== i) })}>×</button>
           </div>
         ))}
+        {v.dia.length > 1 && <div className="gd-dia-sum">المجموع: <b dir="ltr">{ct} ct</b></div>}
         {adding ? (
           <div className="gd-shapes">
             {DIAMOND_SHAPES.map(([k, l]) => (
