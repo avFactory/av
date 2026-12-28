@@ -65,7 +65,8 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   // السطر الأخير: الرقم · التاريخ · المهنة
   ctx.font = `600 ${pt(6)}px ${FONT}`;
   ctx.direction = 'rtl'; ctx.textAlign = 'center';
-  const tail = [code, stamp(m.created_at), m.task, m.pieces ? `${m.pieces} قطعة` : null].filter(Boolean).join(' · ');
+  const st = [['zircon_g', 'زركون'], ['stone_g', 'حجر'], ['pearl_g', 'لؤلؤ'], ['diamond_ct', 'ألماس']].filter(([k]) => Number(m[k]) > 0).map(([k, l]) => `${l} ${Number(m[k])}${k === 'diamond_ct' ? 'ct' : 'g'}`).join(' · ');
+  const tail = [code, stamp(m.created_at), st || m.task, !st && m.pieces ? `${m.pieces} قطعة` : null].filter(Boolean).join(' · ');
   ctx.fillText(fit(ctx, tail, inner), W / 2, y);
   return c;
 }

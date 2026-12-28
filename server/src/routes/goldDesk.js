@@ -63,7 +63,7 @@ async function partyRow(db, id) {
   return p;
 }
 
-const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id,
+const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
   m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by`;
 const MOVE_FROM = `from gd_moves m left join users u on u.id = m.created_by left join users vu on vu.id = m.voided_by`;
 
@@ -143,6 +143,8 @@ r.post('/moves', USE, async (req, res) => {
   const karat = optKarat(b.karat);
   const pieces = b.pieces === undefined || b.pieces === null || b.pieces === '' ? null : int(b.pieces, 'عدد القطع', { min: 0 });
   const note = str(b.note, 'ملاحظة', { max: 500 });
+  // الأحجار (اختيارية): زركون/حجر/لؤلؤ بالجرام، ألماس بالقيراط
+  const stones = [optW(b.zircon_g, 'وزن الزركون'), optW(b.stone_g, 'وزن الحجر'), optW(b.pearl_g, 'وزن اللؤلؤ'), optW(b.diamond_ct, 'قيراط الألماس')].map((v) => (v !== null && Number(v) === 0 ? null : v));
   const move = await tx(async (db) => {
     const p = (await db.query('select p.*, t.name tname, t.loss_pct tloss from gd_parties p left join gd_tasks t on t.id=p.task_id where p.id=$1 for update of p', [partyId])).rows[0];
     if (!p) throw notFound('العامل غير موجود');
@@ -156,8 +158,8 @@ r.post('/moves', USE, async (req, res) => {
     }
     // نسبة خاصة بالعامل/المكينة تتقدم على نسبة المهنة
     if (p.loss_pct !== null) pct = Number(p.loss_pct);
-    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [partyId, dir, weight, karat, task, dir === 'in' ? pct : 0, pieces, note, req.user.id])).rows[0];
+    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`, [partyId, dir, weight, karat, task, dir === 'in' ? pct : 0, pieces, note, req.user.id, ...stones])).rows[0];
     await audit(db, req, dir === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
     return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
   });
@@ -209,6 +211,8 @@ async function statement(db, id, from, to) {
     order by m.created_at, m.id`, [id, from, to])).rows;
   let bal = opening;
   const tot = { out: 0, in: 0, normal: 0, adjust: 0 };
+  const STONES = ['zircon_g', 'stone_g', 'pearl_g', 'diamond_ct'];
+  const stonesOut = Object.fromEntries(STONES.map((k) => [k, 0])), stonesIn = Object.fromEntries(STONES.map((k) => [k, 0]));
   for (const m of moves) {
     if (m.voided_at) { m.balance = null; continue; }
     const d = m.dir === 'out' ? m.weight : m.dir === 'in' ? -m.weight : m.weight;
@@ -216,11 +220,17 @@ async function statement(db, id, from, to) {
     m.balance = bal;
     if (m.dir === 'out') tot.out += m.weight;
     else if (m.dir === 'in') { tot.in += m.weight; tot.normal += (m.weight * m.loss_pct) / 100; } else tot.adjust += m.weight;
+    for (const k of STONES) if (m[k]) { if (m.dir === 'out') stonesOut[k] += m[k]; else if (m.dir === 'in') stonesIn[k] += m[k]; }
   }
   for (const k of Object.keys(tot)) tot[k] = Math.round(tot[k] * 1000) / 1000;
+  const r3 = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
+  // رصيد الأحجار عند العامل (كل الفترات): المسلَّم − المستلم
+  const sb = (await db.query(`select ${STONES.map((k) => `coalesce(sum(case m.dir when 'out' then m.${k} when 'in' then -m.${k} else 0 end), 0)::float as ${k}`).join(', ')}
+    from gd_moves m where m.party_id=$1 and m.voided_at is null`, [id])).rows[0];
+  tot.stones_out = r3(stonesOut); tot.stones_in = r3(stonesIn);
   const closings = (await db.query(`select c.*, c.balance::float, c.counted::float, c.shortage::float, c.normal::float, c.abnormal::float, c.price::float, c.amount::float,
       u.full_name as by_name from gd_closings c left join users u on u.id=c.created_by where c.party_id=$1 order by c.id desc limit 24`, [id])).rows;
-  return { party, opening, closing: bal, moves, totals: tot, closings };
+  return { party, opening, closing: bal, moves, totals: tot, closings, stones_balance: r3(sb) };
 }
 
 r.get('/parties/:id/statement', USE, async (req, res) => {
@@ -235,7 +245,7 @@ r.get('/parties/:id/statement.xlsx', USE, async (req, res) => {
   const rows = s.moves.map((m) => ({ ...m, at: fmt(m.created_at), kind: DIRS[m.dir], o: m.dir === 'out' ? m.weight : m.dir !== 'in' && m.weight > 0 ? m.weight : '',
     i: m.dir === 'in' ? m.weight : m.dir !== 'out' && m.weight < 0 ? -m.weight : '', st: m.voided_at ? `ملغاة: ${m.void_reason || ''}` : '' }));
   await sendXlsx(res, `كشف ${s.party.name}`, [['الرقم', 'no'], ['التاريخ', 'at'], ['الحركة', 'kind'], ['عليه (تسليم)', 'o'], ['له (استلام)', 'i'], ['الرصيد', 'balance'],
-    ['العيار', 'karat'], ['المهنة', 'task'], ['عدد القطع', 'pieces'], ['ملاحظة', 'note'], ['بواسطة', 'by_name'], ['الحالة', 'st']], rows, `gold-statement-${s.party.id}.xlsx`, {
+    ['العيار', 'karat'], ['المهنة', 'task'], ['عدد القطع', 'pieces'], ['زركون (جم)', 'zircon_g'], ['حجر (جم)', 'stone_g'], ['لؤلؤ (جم)', 'pearl_g'], ['ألماس (قيراط)', 'diamond_ct'], ['ملاحظة', 'note'], ['بواسطة', 'by_name'], ['الحالة', 'st']], rows, `gold-statement-${s.party.id}.xlsx`, {
     downloadName: `كشف-${s.party.name}.xlsx`,
     info: [['العامل', s.party.name], ['الفترة', `${from || 'البداية'} — ${to || 'اليوم'}`], ['الرصيد السابق', s.opening], ['إجمالي عليه', s.totals.out], ['إجمالي له', s.totals.in],
       ['الرصيد الحالي', s.closing], ['العجز الطبيعي للفترة', s.totals.normal]],

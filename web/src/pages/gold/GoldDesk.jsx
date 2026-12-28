@@ -10,6 +10,10 @@ import { zebraPrinters } from '../../zebra.js';
 
 const KARATS = [18, 21, 22, 24];
 const KIND = { worker: 'عامل', machine: 'مكينة' };
+/** الأحجار مع الحركة: [المفتاح، الاسم، الوحدة] */
+const STONES = [['zircon_g', 'زركون', 'جم'], ['stone_g', 'حجر', 'جم'], ['pearl_g', 'لؤلؤ', 'جم'], ['diamond_ct', 'ألماس', 'قيراط']];
+const stonesText = (m) => STONES.filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u === 'قيراط' ? 'ct' : 'g'}`).join(' · ');
+const numOnly = (v) => String(v).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.').replace(/[^\d.]/g, '');
 const g = (v) => `${fmtW(v)} جم`;
 const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
@@ -139,8 +143,8 @@ function PartyView({ id, onPrintCfg }) {
   useEffect(() => { setLast(null); }, [id]);
 
   // بيانات «تسليم هذا الوزن لعامل آخر» تُقرأ مرة واحدة قبل تنظيف الرابط
-  const [prefill] = useState(() => ({ weight: sp.get('w') || '', karat: sp.get('k') || '', note: sp.get('note') || '' }));
-  useEffect(() => { if (sp.get('w')) { ['w', 'k', 'note', 'dir'].forEach((k) => sp.delete(k)); setSp(sp, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [prefill] = useState(() => ({ weight: sp.get('w') || '', karat: sp.get('k') || '', note: sp.get('note') || '', ...Object.fromEntries(STONES.map(([k]) => [k, sp.get(k) || ''])) }));
+  useEffect(() => { if (sp.get('w')) { ['w', 'k', 'note', 'dir', ...STONES.map(([k]) => k)].forEach((k) => sp.delete(k)); setSp(sp, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const print = async (m) => {
     try { await printGoldLabels([{ ...m, party_name: m.party_name || p?.name }]); } catch (e) { toast(e.message, 'bad'); }
@@ -175,6 +179,7 @@ function PartyView({ id, onPrintCfg }) {
         <div><span>العجز الطبيعي المسموح</span><b>{g(p.normal)}</b><small>{p.last_close_at ? `منذ جرد ${fmtDT(p.last_close_at)}` : 'منذ البداية'}</small></div>
         <div><span>عليه في الفترة (تسليم)</span><b>{g(st.totals.out)}</b></div>
         <div><span>له في الفترة (استلام)</span><b>{g(st.totals.in)}</b></div>
+        {stonesText(st.stones_balance) && <div><span>الأحجار عنده الآن</span><b className="small-b">{stonesText(st.stones_balance)}</b></div>}
       </div>
 
       {p.active && (
@@ -209,10 +214,10 @@ function PartyView({ id, onPrintCfg }) {
         </div>
         <div className="table-responsive">
           <table className="table align-middle mb-0 gd-table">
-            <thead><tr><th>الرقم</th><th>التاريخ</th><th className="num">عليه</th><th className="num">له</th><th className="num">الرصيد</th><th>العيار</th><th>المهنة</th><th>القطع</th><th>ملاحظة</th><th>بواسطة</th><th /></tr></thead>
+            <thead><tr><th>الرقم</th><th>التاريخ</th><th className="num">عليه</th><th className="num">له</th><th className="num">الرصيد</th><th>العيار</th><th>المهنة</th><th>القطع</th><th>الأحجار</th><th>ملاحظة</th><th>بواسطة</th><th /></tr></thead>
             <tbody>
-              {from && <tr className="gd-open"><td colSpan={4}>الرصيد السابق (قبل {from})</td><td className="num"><b>{fmtW(st.opening)}</b></td><td colSpan={6} /></tr>}
-              {!st.moves.length && <tr><td colSpan={11} className="text-center text-body-secondary py-4">لا حركات في هذه الفترة</td></tr>}
+              {from && <tr className="gd-open"><td colSpan={4}>الرصيد السابق (قبل {from})</td><td className="num"><b>{fmtW(st.opening)}</b></td><td colSpan={7} /></tr>}
+              {!st.moves.length && <tr><td colSpan={12} className="text-center text-body-secondary py-4">لا حركات في هذه الفترة</td></tr>}
               {st.moves.map((m) => (
                 <tr key={m.id} className={m.voided_at ? 'gd-void' : m.dir === 'opening' || m.dir === 'adjust' ? 'gd-adj' : ''}>
                   <td dir="ltr" className="text-nowrap">{m.no}</td>
@@ -223,6 +228,7 @@ function PartyView({ id, onPrintCfg }) {
                   <td>{m.karat || ''}</td>
                   <td>{m.task || (m.dir === 'opening' ? 'رصيد افتتاحي' : m.dir === 'adjust' ? 'تسوية جرد' : '')}</td>
                   <td>{m.pieces ?? ''}</td>
+                  <td className="small text-nowrap">{stonesText(m)}</td>
                   <td className="small">{m.note}{m.voided_at && <div className="text-danger">ملغاة: {m.void_reason}</div>}</td>
                   <td className="small text-nowrap">{m.by_name}</td>
                   <td className="text-nowrap no-print">
@@ -232,7 +238,7 @@ function PartyView({ id, onPrintCfg }) {
                 </tr>
               ))}
             </tbody>
-            <tfoot><tr><th colSpan={2}>الإجمالي</th><th className="num">{fmtW(st.totals.out)}</th><th className="num">{fmtW(st.totals.in)}</th><th className="num">{fmtW(st.closing)}</th><th colSpan={6} className="small text-body-secondary fw-normal">العجز الطبيعي للمستلم في الفترة: {g(st.totals.normal)}</th></tr></tfoot>
+            <tfoot><tr><th colSpan={2}>الإجمالي</th><th className="num">{fmtW(st.totals.out)}</th><th className="num">{fmtW(st.totals.in)}</th><th className="num">{fmtW(st.closing)}</th><th colSpan={7} className="small text-body-secondary fw-normal">العجز الطبيعي للمستلم في الفترة: {g(st.totals.normal)}</th></tr></tfoot>
           </table>
         </div>
       </div>
@@ -257,6 +263,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [task, setTask] = useState(party.task_name || '');
   const [pieces, setPieces] = useState('');
   const [note, setNote] = useState(prefill.note || '');
+  const [st, setSt] = useState(() => Object.fromEntries(STONES.map(([k]) => [k, prefill[k] || ''])));
   const [auto, setAuto] = useState(() => loadLabelCfg().auto !== false);
   const [run, busy] = useAction();
   const ref = useRef(null);
@@ -268,8 +275,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
     run(async () => {
       setPref('gd_karat', karat);
       saveLabelCfg({ ...loadLabelCfg(), auto });
-      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces, note });
-      setWeight(''); setPieces(''); setNote('');
+      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces, note, ...st });
+      setWeight(''); setPieces(''); setNote(''); setSt(Object.fromEntries(STONES.map(([k]) => [k, ''])));
       ref.current?.focus();
       onSaved(r);
     }, dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
@@ -290,6 +297,13 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
             <div className="chips">{active.map((t) => <button key={t.id} type="button" className={`chip ${task === t.name ? 'on' : ''}`} onClick={() => setTask(task === t.name ? '' : t.name)}>{t.name}</button>)}</div>
           </Field>
         )}
+        <div className="gd-stones">
+          {STONES.map(([k, l, u]) => (
+            <Field key={k} label={`${l} (${u === 'قيراط' ? 'قيراط' : 'جرام'})`}>
+              <Input dir="ltr" inputMode="decimal" placeholder="0" value={st[k]} onChange={(e) => setSt({ ...st, [k]: numOnly(e.target.value) })} />
+            </Field>
+          ))}
+        </div>
         <Field label="عدد القطع"><Input inputMode="numeric" dir="ltr" value={pieces} onChange={(e) => setPieces(e.target.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, ''))} /></Field>
         <Field label="ملاحظة" className="gd-note"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: عقود الملاذ، سلاسل…" /></Field>
       </div>
@@ -313,7 +327,7 @@ function MoveModal({ move, onClose, onOpen }) {
   useEffect(() => setNext(''), [move]);
   if (!move) return null;
   const forward = () => {
-    const q = new URLSearchParams({ dir: 'out', w: String(move.weight), k: move.karat ? String(move.karat) : '', note: `من ${move.party_name} (${moveCode(move)})` });
+    const q = new URLSearchParams({ dir: 'out', w: String(move.weight), k: move.karat ? String(move.karat) : '', note: `من ${move.party_name} (${moveCode(move)})`, ...Object.fromEntries(STONES.filter(([k]) => Number(move[k]) > 0).map(([k]) => [k, String(move[k])])) });
     onOpen(Number(next), `?${q}`);
   };
   return (
@@ -323,6 +337,7 @@ function MoveModal({ move, onClose, onOpen }) {
         <div className="gd-scan-w">{g(move.weight)}</div>
         <div>{move.dir === 'in' ? 'مستلم من' : 'مسلّم إلى'} <b>{move.party_name}</b>{move.karat ? ` · عيار ${move.karat}` : ''}{move.task ? ` · ${move.task}` : ''}</div>
         <div className="small text-body-secondary">{fmtDT(move.created_at)} · بواسطة {move.by_name || '—'}{move.pieces ? ` · ${move.pieces} قطعة` : ''}</div>
+        {stonesText(move) && <div className="fw-semibold">{stonesText(move)}</div>}
         {move.note && <div className="small">{move.note}</div>}
       </div>
       <div className="hrow gap wrap">
