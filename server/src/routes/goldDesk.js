@@ -71,7 +71,8 @@ const PARTIES_SQL = `
   select p.id, p.name, p.name_en, p.kind, p.code, p.task_id, p.loss_pct::float, p.note, p.active, p.user_id,
     t.name as task_name, t.loss_pct::float as task_loss,
     coalesce(b.balance, 0)::float as balance, coalesce(b.normal, 0)::float as normal, b.last_at, coalesce(b.today, 0)::int as today,
-    lc.created_at as last_close_at
+    lc.created_at as last_close_at,
+    (select coalesce(sum(o.weight), 0) from gd_moves o where o.party_id = p.id and o.dir = 'opening' and o.voided_at is null)::float as opening
   from gd_parties p
   left join gd_tasks t on t.id = p.task_id
   left join lateral (select c.created_at from gd_closings c where c.party_id = p.id order by c.id desc limit 1) lc on true
@@ -135,6 +136,25 @@ r.put('/parties/:id', PARTIES, async (req, res) => {
   const done = await pool.query('update gd_parties set name=$2, kind=$3, code=$4, task_id=$5, loss_pct=$6, note=$7, name_en=$8, active=$9 where id=$1', [id, ...v, active]).catch(dupName);
   if (!done.rowCount) throw notFound('العامل غير موجود');
   await audit(pool, req, 'golddesk.party_edit', 'gd_party', id, { name: v[0], active });
+  res.json(await partyRow(pool, id));
+});
+
+/** تعديل الرصيد الافتتاحي: يُلغى السابق (يبقى في السجل) ويُسجَّل الجديد */
+r.put('/parties/:id/opening', PARTIES, async (req, res) => {
+  const id = int(req.params.id);
+  const raw = String(req.body.weight ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.');
+  const w = raw === '' ? 0 : Number(raw);
+  if (!Number.isFinite(w) || Math.abs(w) > 1e7) throw bad('الرصيد الافتتاحي غير صالح');
+  const v = Math.round(w * 1000) / 1000;
+  await tx(async (db) => {
+    const p = (await db.query('select id, name from gd_parties where id=$1 for update', [id])).rows[0];
+    if (!p) throw notFound('العامل غير موجود');
+    const old = (await db.query("select coalesce(sum(weight),0)::float s from gd_moves where party_id=$1 and dir='opening' and voided_at is null", [id])).rows[0].s;
+    if (old === v) return;
+    await db.query("update gd_moves set voided_at=now(), voided_by=$2, void_reason='تعديل الرصيد الافتتاحي' where party_id=$1 and dir='opening' and voided_at is null", [id, req.user.id]);
+    if (v !== 0) await db.query(`insert into gd_moves(party_id, dir, weight, note, created_by) values ($1,'opening',$2,'رصيد افتتاحي (تعديل يدوي)',$3)`, [id, v, req.user.id]);
+    await audit(db, req, 'golddesk.opening', 'gd_party', id, { name: p.name, from: old, to: v });
+  });
   res.json(await partyRow(pool, id));
 });
 
@@ -350,7 +370,7 @@ const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize
   fileFilter: (_req, f, cb) => (/\.xlsx$/i.test(f.originalname) ? cb(null, true) : cb(bad('ارفع ملف Excel بصيغة xlsx'))) });
 
 const cellVal = (v) => { if (v && typeof v === 'object' && !(v instanceof Date)) v = v.result ?? v.text ?? (v.richText ? v.richText.map((t) => t.text).join('') : null); return v; };
-const num = (v) => { v = cellVal(v); if (typeof v === 'number') return v; const s = String(v ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.'); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+const num = (v) => { v = cellVal(v); if (typeof v === 'number') return v; const s = String(v ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.').replace(/,/g, ''); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
 const txt = (v) => { v = cellVal(v); return v == null ? '' : String(v).trim(); };
 
 /** يقرأ كل ورقة فيها عمود «عليه/عليها» و«له/لها»: الرصيد = مجموع عليه − مجموع له (قراءة متدفقة سريعة للملفات الكبيرة) */
@@ -359,15 +379,32 @@ export async function parseLedgerWorkbook(buffer, taskNames) {
   const out = [];
   for await (const ws of reader) {
     let head = null, machine = false, hasTask = false, i2 = null, j2 = '', a1 = '';
-    let sumOut = 0, sumIn = 0, rows = 0, skip = false;
+    let sumOut = 0, sumIn = 0, rows = 0, skip = false, summary = false, sum = null, decided = false;
     const tasks = new Map();
     for await (const row of ws) {
       if (skip) continue;
       const n = row.number;
-      if (n === 1) {
-        const b1 = txt(row.getCell(2).value), c1 = txt(row.getCell(3).value);
-        if (!/^علي(ه|ها)/.test(b1) || !/^(له|لها)/.test(c1)) { skip = true; continue; }
-        head = true; machine = /عليها/.test(b1); hasTask = /المهنة/.test(txt(row.getCell(4).value)); a1 = txt(row.getCell(1).value);
+      if (!decided) {
+        decided = true;
+        const b1 = n === 1 ? txt(row.getCell(2).value) : '', c1 = n === 1 ? txt(row.getCell(3).value) : '';
+        if (!/^علي(ه|ها)/.test(b1) || !/^(له|لها)/.test(c1)) { summary = true; }
+        else { head = true; machine = /عليها/.test(b1); hasTask = /المهنة/.test(txt(row.getCell(4).value)); a1 = txt(row.getCell(1).value); continue; }
+      }
+      if (summary) {
+        // ملف مختصر: عمود «اسم العامل/اسم المكينة» وبجانبه الرصيد، ويتوقف عند «الاجمالي»
+        if (n > 3000) { skip = true; continue; }
+        const vals = row.values || [];
+        for (let c = 1; c < vals.length; c++) {
+          const t = txt(vals[c]);
+          if (/^اسم\s*(ال)?(عامل|مكينة|ماكينة|مكينه|ماكينه)/.test(t)) { sum = { col: c, kind: /عامل/.test(t) ? 'worker' : 'machine' }; break; }
+        }
+        if (!sum || txt(vals[sum.col]).startsWith('اسم')) continue;
+        const nm = txt(vals[sum.col]).replace(/\s+/g, ' ');
+        if (!nm || /^(ال)?[اإ]جمال[يى]/.test(nm)) continue;
+        const bal = num(vals[sum.col + 1]);
+        if (bal === null || bal === undefined || !Number.isFinite(Number(bal))) continue;
+        out.push({ key: `${ws.name}:${nm}`, sheet: ws.name, name: nm, full_name: null, kind: sum.kind, task: null, loss_pct: null, rows: 1, summary: true,
+          out: Math.max(Number(bal), 0), in: Math.max(-Number(bal), 0), balance: Math.round(Number(bal) * 1000) / 1000 });
         continue;
       }
       if (!head) { skip = true; continue; }
@@ -383,7 +420,7 @@ export async function parseLedgerWorkbook(buffer, taskNames) {
     // نسبة العجز التقريبية للمكائن مكتوبة في الخانة I2 (كسر عشري)
     const lossPct = machine && i2 && /العجز/.test(j2) ? Math.round(i2 * 100 * 1000) / 1000 : null;
     out.push({
-      sheet: ws.name, name: ws.name.trim(), full_name: a1 || null, kind: machine ? 'machine' : 'worker',
+      key: ws.name, sheet: ws.name, name: ws.name.trim(), full_name: a1 || null, kind: machine ? 'machine' : 'worker',
       task: top && taskNames.includes(top.trim()) ? top.trim() : null, loss_pct: lossPct, rows,
       out: Math.round(sumOut * 1000) / 1000, in: Math.round(sumIn * 1000) / 1000, balance: Math.round((sumOut - sumIn) * 1000) / 1000,
     });
@@ -417,16 +454,24 @@ r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
   if (!req.file) throw bad('ارفع ملف الإكسل');
   const tasks = await many('select id, name from gd_tasks');
   const sheets = await parseLedgerWorkbook(req.file.buffer, tasks.map((t) => t.name));
-  if (!sheets.length) throw bad('لم أجد في الملف أوراق عمال (عمود «عليه» و«له»)');
+  if (!sheets.length) throw bad('لم أجد في الملف أوراق عمال (عمود «عليه» و«له») ولا جدول «اسم العامل» مع الرصيد');
   const parties = await many(`select p.id, lower(p.name) k, exists(select 1 from gd_moves m where m.party_id=p.id and m.dir='opening' and m.voided_at is null) as has_opening from gd_parties p`);
   const byName = new Map(parties.map((p) => [p.k, p]));
   for (const s of sheets) { const p = byName.get(s.name.toLowerCase()); s.party_id = p?.id || null; s.has_opening = !!p?.has_opening; }
   if (req.query.commit !== '1') return res.json({ sheets });
   const skip = new Set(String(req.body.skip || '').split('\n').filter(Boolean));
+  const replace = new Set(String(req.body.replace || '').split('\n').filter(Boolean));
+  const prune = req.body.prune === '1' || req.body.prune === 'true';
   const result = await tx(async (db) => {
-    let created = 0, opened = 0;
+    let created = 0, opened = 0, replaced = 0, removed = 0, stopped = 0;
     for (const s of sheets) {
-      if (skip.has(s.sheet) || s.has_opening) continue;
+      if (skip.has(s.key)) continue;
+      if (s.has_opening) {
+        // استبدال الرصيد الافتتاحي فقط إذا طُلب صراحة
+        if (!replace.has(s.key)) continue;
+        await db.query("update gd_moves set voided_at=now(), voided_by=$2, void_reason='استبدال الرصيد الافتتاحي من ملف الإكسل' where party_id=$1 and dir='opening' and voided_at is null", [s.party_id, req.user.id]);
+        replaced++;
+      }
       let pid = s.party_id;
       const taskId = s.task ? tasks.find((t) => t.name === s.task)?.id : null;
       if (!pid) {
@@ -436,12 +481,18 @@ r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
       }
       if (s.balance !== 0) {
         await db.query(`insert into gd_moves(party_id, dir, weight, note, created_by) values ($1,'opening',$2,$3,$4)`,
-          [pid, s.balance, `رصيد افتتاحي من ملف الإكسل (عليه ${s.out} − له ${s.in})`, req.user.id]);
+          [pid, s.balance, s.summary ? 'رصيد افتتاحي من ملف الإكسل' : `رصيد افتتاحي من ملف الإكسل (عليه ${s.out} − له ${s.in})`, req.user.id]);
         opened++;
       }
     }
-    await audit(db, req, 'golddesk.import', 'gd_parties', null, { file: req.file.originalname, created, opened });
-    return { created, opened };
+    if (prune) {
+      // العمال والمكائن غير الموجودين في الملف: يُحذف من ليس له أي حركة، ويوقف من له حركات (لحفظ السجل)
+      const keep = sheets.map((s) => s.name.toLowerCase());
+      removed = (await db.query('delete from gd_parties p where not (lower(p.name) = any($1)) and not exists (select 1 from gd_moves m where m.party_id=p.id) and not exists (select 1 from gd_closings c where c.party_id=p.id)', [keep])).rowCount;
+      stopped = (await db.query('update gd_parties p set active=false where not (lower(p.name) = any($1)) and active', [keep])).rowCount;
+    }
+    await audit(db, req, 'golddesk.import', 'gd_parties', null, { file: req.file.originalname, created, opened, replaced, removed, stopped });
+    return { created, opened, replaced, removed, stopped };
   });
   res.json({ ...result, sheets });
 });

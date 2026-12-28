@@ -1533,6 +1533,31 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal((await pool.query('select count(*)::int n from gd_moves')).rows[0].n, 0);
   assert.equal((await pool.query('select jsonb_array_length(backup->\'moves\') n from gd_resets where id=$1', [rs.id])).rows[0].n, nMoves);
   assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1' })).data.move.lot, 1);
+  // ملف مختصر: «اسم العامل/اسم المكينة» + الرصيد، مع حذف غير الموجودين وتعديل الرصيد الافتتاحي
+  {
+    const wb2 = new ExcelJS.Workbook(); const w2 = wb2.addWorksheet('الأرصدة');
+    w2.addRow(['اسم العامل', 'الذهب لدى العامل']); w2.addRow(['عامل مختصر', 84.12]); w2.addRow(['عامل مستورد', 10]); w2.addRow(['الاجمالي', 94.12]); w2.addRow([]);
+    w2.addRow(['اسم المكينة', 'الذهب في المكينة']); w2.addRow(['مكينة مختصرة', 6.19]); w2.addRow(['الاجمالي', 6.19]);
+    const b2 = Buffer.from(await wb2.xlsx.writeBuffer());
+    const up2 = async (q, extra = {}) => { const fd = new FormData(); fd.append('file', new Blob([b2]), 'x.xlsx'); for (const [k, v] of Object.entries(extra)) fd.append(k, v);
+      const r = await fetch(`${base}/api/gold-desk/import${q}`, { method: 'POST', headers: { cookie }, body: fd }); return { status: r.status, data: await r.json() }; };
+    const pv2 = await up2('');
+    assert.equal(pv2.status, 200, JSON.stringify(pv2.data));
+    assert.deepEqual(pv2.data.sheets.map((x) => [x.name, x.kind, x.balance]), [['عامل مختصر', 'worker', 84.12], ['عامل مستورد', 'worker', 10], ['مكينة مختصرة', 'machine', 6.19]]);
+    const imp = await call('GET', '/gold-desk/parties');
+    const cm = (await up2('?commit=1', { replace: 'الأرصدة:عامل مستورد', prune: '1' })).data;
+    assert.deepEqual([cm.created, cm.opened, cm.replaced], [2, 3, 0]);
+    const after = (await call('GET', '/gold-desk/parties?all=1')).data;
+    const act = after.filter((x) => x.active).map((x) => x.name).sort();
+    assert.deepEqual(act, ['عامل مختصر', 'عامل مستورد', 'مكينة مختصرة'].sort(), 'غير الموجودين في الملف أُوقفوا أو حُذفوا');
+    const im = after.find((x) => x.name === 'عامل مستورد');
+    assert.equal(im.opening, 10);
+    assert.ok(imp.status === 200);
+    // تعديل الرصيد الافتتاحي يدوياً
+    const ed = (await call('PUT', `/gold-desk/parties/${im.id}/opening`, { weight: '12.5' })).data;
+    assert.deepEqual([ed.opening, ed.balance], [12.5, Math.round((im.balance + 2.5) * 1000) / 1000]);
+    await pool.query("update gd_parties set active=true");
+  }
   // بعد التصفير يُعاد الاستيراد فتنشأ الأرصدة الافتتاحية من جديد
   const re = await up(true);
   assert.ok(re.data.opened > 0);

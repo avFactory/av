@@ -570,6 +570,7 @@ function PartyModal({ open, party, tasks, onClose, onSaved }) {
   useEffect(() => { if (open) setF(party ? { ...party, loss_pct: party.loss_pct ?? '' } : { kind: 'worker', name: '', code: '', task_id: '', loss_pct: '', note: '', active: true }); }, [open, party]);
   if (!open) return null;
   const save = () => run(async () => {
+    if (party && String(f.opening ?? '') !== String(party.opening ?? 0)) await api.put(`/gold-desk/parties/${party.id}/opening`, { weight: f.opening });
     const body = { name: f.name, name_en: f.name_en, kind: f.kind, code: f.code, task_id: f.task_id || null, loss_pct: f.loss_pct, note: f.note, active: f.active !== false };
     const r = party ? await api.put(`/gold-desk/parties/${party.id}`, body) : await api.post('/gold-desk/parties', body);
     onSaved(r);
@@ -585,6 +586,11 @@ function PartyModal({ open, party, tasks, onClose, onSaved }) {
         <Field label="نسبة عجز خاصة % (اختياري)" hint={f.kind === 'machine' ? 'العجز الطبيعي للمكينة من الوزن المستلم' : 'تتقدم على نسبة المهنة'}><Input dir="ltr" inputMode="decimal" value={f.loss_pct ?? ''} onChange={(e) => setF({ ...f, loss_pct: e.target.value.replace(/[^\d.]/g, '') })} /></Field>
       </div>
       <Field label="ملاحظة"><Input value={f.note || ''} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      {party && (
+        <Field label="الرصيد الافتتاحي (جرام)" hint="تعديله يغيّر الرصيد الحالي بنفس الفرق؛ القيمة السابقة تبقى في الكشف كحركة ملغاة">
+          <Input dir="ltr" inputMode="decimal" value={f.opening ?? ''} onChange={(e) => setF({ ...f, opening: e.target.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.').replace(/[^\d.-]/g, '') })} />
+        </Field>
+      )}
       {party && <label className="form-check"><input type="checkbox" className="form-check-input" checked={f.active !== false} onChange={(e) => setF({ ...f, active: e.target.checked })} /> <span className="form-check-label">نشط (يظهر في القائمة)</span></label>}
       <div className="hrow gap justify-content-end"><Btn kind="ghost" onClick={onClose}>إلغاء</Btn><Btn loading={busy} onClick={save}>حفظ</Btn></div>
     </Modal>
@@ -620,11 +626,11 @@ function SettingsModal({ open, onClose, parties }) {
             <Btn size="sm" onClick={() => setAdd(true)}>+ إضافة</Btn></div></div>
         <div className="table-responsive" style={{ maxHeight: 300 }}>
           <table className="table table-sm align-middle mb-0">
-            <thead><tr><th>الاسم</th><th>النوع</th><th>المهنة</th><th>نسبة خاصة</th><th className="num">الرصيد</th><th /></tr></thead>
+            <thead><tr><th>الاسم</th><th>النوع</th><th>المهنة</th><th>نسبة خاصة</th><th className="num">الافتتاحي</th><th className="num">الرصيد</th><th /></tr></thead>
             <tbody>{list.map((p) => (
               <tr key={p.id} className={p.active ? '' : 'text-body-secondary'}>
                 <td>{p.name}{!p.active && ' (موقوف)'}</td><td>{KIND[p.kind]}</td><td>{p.task_name || '—'}</td><td>{p.loss_pct != null ? `${p.loss_pct}%` : '—'}</td>
-                <td className="num">{fmtW(p.balance)}</td><td><button type="button" className="btn btn-sm btn-link p-0" onClick={() => setEdit(p)}>تعديل</button></td>
+                <td className="num">{fmtW(p.opening)}</td><td className="num">{fmtW(p.balance)}</td><td><button type="button" className="btn btn-sm btn-link p-0" onClick={() => setEdit(p)}>تعديل</button></td>
               </tr>
             ))}</tbody>
           </table>
@@ -681,41 +687,53 @@ function ImportBox({ onDone }) {
   const [file, setFile] = useState(null);
   const [prev, setPrev] = useState(null);
   const [skip, setSkip] = useState(new Set());
+  const [prune, setPrune] = useState(false);
   const [run, busy] = useAction();
+  const toast = useToast();
   const send = (commit) => run(async () => {
     const fd = new FormData();
     fd.append('file', file);
-    if (commit) fd.append('skip', [...skip].join('\n'));
+    if (commit) {
+      fd.append('skip', [...skip].join('\n'));
+      fd.append('replace', prev.filter((s) => s.has_opening && !skip.has(s.key)).map((s) => s.key).join('\n'));
+      fd.append('prune', prune ? '1' : '0');
+    }
     const r = await api.post(`/gold-desk/import${commit ? '?commit=1' : ''}`, fd);
-    if (commit) { setPrev(null); setFile(null); onDone(); return; }
+    if (commit) {
+      toast(`تم: ${r.created} جديد، ${r.opened} رصيد${r.replaced ? `، ${r.replaced} استبدال` : ''}${r.removed ? `، حذف ${r.removed}` : ''}${r.stopped ? `، إيقاف ${r.stopped}` : ''}`);
+      setPrev(null); setFile(null); onDone(); return;
+    }
     setPrev(r.sheets);
-    setSkip(new Set(r.sheets.filter((s) => s.has_opening).map((s) => s.sheet)));
-  }, commit ? 'تم استيراد الأرصدة' : null);
-  const chosen = (prev || []).filter((s) => !skip.has(s.sheet));
+    setSkip(new Set(r.sheets.filter((s) => s.has_opening).map((s) => s.key)));
+  });
+  const chosen = (prev || []).filter((s) => !skip.has(s.key));
+  const summary = (prev || []).some((s) => s.summary);
   return (
     <div className="card">
-      <div className="card-header bg-transparent"><b>استيراد الأرصدة من ملف الإكسل الحالي</b></div>
+      <div className="card-header bg-transparent"><b>استيراد الأرصدة من ملف الإكسل</b></div>
       <div className="card-body d-grid gap-2">
-        <div className="small text-body-secondary">ارفع ملف «نظام المصنع». كل ورقة فيها «عليه» و«له» تصير عاملاً أو مكينة، ورصيدها (عليه − له) يُسجَّل رصيداً افتتاحياً. الحسبة تشمل كل الصفوف حتى لو كانت معادلة الإجمالي في الإكسل ناقصة.</div>
+        <div className="small text-body-secondary">يقبل نوعين: ملف مختصر فيه عمود «اسم العامل» أو «اسم المكينة» وبجانبه الرصيد، أو ملف «نظام المصنع» (كل ورقة فيها «عليه» و«له»). الرصيد يُسجَّل رصيداً افتتاحياً.</div>
         <div className="hrow gap wrap">
           <input type="file" accept=".xlsx" className="form-control" style={{ maxWidth: 360 }} onChange={(e) => { setFile(e.target.files[0] || null); setPrev(null); }} />
           <Btn kind="ghost" disabled={!file} loading={busy && !prev} onClick={() => send(false)}>معاينة</Btn>
         </div>
         {prev && (
           <>
-            <div className="table-responsive" style={{ maxHeight: 320 }}>
+            <div className="table-responsive" style={{ maxHeight: 360 }}>
               <table className="table table-sm align-middle mb-0">
-                <thead><tr><th /><th>الورقة</th><th>النوع</th><th>المهنة</th><th className="num">عليه</th><th className="num">له</th><th className="num">الرصيد</th><th>الحالة</th></tr></thead>
+                <thead><tr><th /><th>الاسم</th><th>النوع</th>{!summary && <><th>المهنة</th><th className="num">عليه</th><th className="num">له</th></>}<th className="num">الرصيد</th><th>الحالة</th></tr></thead>
                 <tbody>{prev.map((s) => (
-                  <tr key={s.sheet} className={skip.has(s.sheet) ? 'text-body-secondary' : ''}>
-                    <td><input type="checkbox" className="form-check-input" disabled={s.has_opening} checked={!skip.has(s.sheet)} onChange={(e) => { const n = new Set(skip); if (e.target.checked) n.delete(s.sheet); else n.add(s.sheet); setSkip(n); }} /></td>
-                    <td>{s.name}</td><td>{KIND[s.kind]}</td><td>{s.task || (s.loss_pct != null ? `${s.loss_pct}%` : '—')}</td>
-                    <td className="num">{fmtW(s.out)}</td><td className="num">{fmtW(s.in)}</td><td className="num"><b>{fmtW(s.balance)}</b></td>
-                    <td className="small">{s.has_opening ? 'مستورد سابقاً' : s.party_id ? 'موجود — يضاف رصيده' : 'جديد'}</td>
+                  <tr key={s.key} className={skip.has(s.key) ? 'text-body-secondary' : ''}>
+                    <td><input type="checkbox" className="form-check-input" checked={!skip.has(s.key)} onChange={(e) => { const n = new Set(skip); if (e.target.checked) n.delete(s.key); else n.add(s.key); setSkip(n); }} /></td>
+                    <td>{s.name}</td><td>{KIND[s.kind]}</td>
+                    {!summary && <><td>{s.task || (s.loss_pct != null ? `${s.loss_pct}%` : '—')}</td><td className="num">{fmtW(s.out)}</td><td className="num">{fmtW(s.in)}</td></>}
+                    <td className="num"><b>{fmtW(s.balance)}</b></td>
+                    <td className="small">{s.has_opening ? (skip.has(s.key) ? 'له رصيد افتتاحي — حدّده لاستبداله' : 'يُستبدل رصيده الافتتاحي') : s.party_id ? 'موجود — يضاف رصيده' : 'جديد'}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
+            <label className="form-check m-0"><input type="checkbox" className="form-check-input" checked={prune} onChange={(e) => setPrune(e.target.checked)} /> <span className="form-check-label">حذف العمال والمكائن غير الموجودين في الملف <small className="text-body-secondary">(من له حركات يُوقف ولا يُحذف حفظاً للسجل)</small></span></label>
             <div className="hrow gap justify-content-between">
               <div className="small">المحدد: {chosen.length} — إجمالي الأرصدة <b>{g(chosen.reduce((a, s) => a + s.balance, 0))}</b></div>
               <Btn loading={busy} disabled={!chosen.length} onClick={() => send(true)}>استيراد المحدد</Btn>
