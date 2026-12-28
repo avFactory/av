@@ -347,7 +347,6 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
         <span className="gd-total">
           <small>{dir === 'out' ? 'الوزن الإجمالي المسلّم للعامل' : 'الوزن الإجمالي المستلم من العامل'}</small>
           <b>{g(total)}</b>
-          {parts.length > 1 && <small className="gd-total-parts">{parts.map(([l, w, ct]) => `${l} ${fmtW(w)}${ct ? ` (${ct} قيراط)` : ''}`).join(' + ')}</small>}
         </span>
       </div>
       <div className="gd-form-grid">

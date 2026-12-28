@@ -1398,3 +1398,5 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-big { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; justify-content: center; align-items: center; column-gap: 12px; row-gap: 0; padding: 10px 14px; }
 .gd-big span { grid-row: 1 / 3; font-size: 1.6rem; }
 .gd-big b { font-size: 1.2rem; }
+/* الوزن الإجمالي: نص فقط بدون مربع */
+.gd-total, .gd-form.in .gd-total { background: none; border: 0; padding: 0; }
