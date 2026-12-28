@@ -47,7 +47,7 @@ async function gramPrice(db) {
 
 /** قائمة العمال والمكائن مع الرصيد والعجز الطبيعي منذ آخر جرد */
 const PARTIES_SQL = `
-  select p.id, p.name, p.kind, p.code, p.task_id, p.loss_pct::float, p.note, p.active, p.user_id,
+  select p.id, p.name, p.name_en, p.kind, p.code, p.task_id, p.loss_pct::float, p.note, p.active, p.user_id,
     t.name as task_name, t.loss_pct::float as task_loss,
     coalesce(b.balance, 0)::float as balance, coalesce(b.normal, 0)::float as normal, b.last_at, coalesce(b.today, 0)::int as today,
     lc.created_at as last_close_at
@@ -67,7 +67,7 @@ async function partyRow(db, id) {
   return p;
 }
 
-const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
+const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.ref_id, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
   m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by`;
 const MOVE_FROM = `from gd_moves m left join users u on u.id = m.created_by left join users vu on vu.id = m.voided_by`;
 
@@ -96,13 +96,13 @@ r.get('/summary', USE, async (_req, res) => {
 function partyVals(b) {
   return [
     str(b.name, 'الاسم', { required: true, max: 120 }), oneOf(b.kind || 'worker', ['worker', 'machine'], 'النوع'),
-    str(b.code, 'رقم العامل', { max: 40 }), b.task_id ? int(b.task_id, 'المهنة') : null, optPct(b.loss_pct, 'نسبة العجز'), str(b.note, 'ملاحظة', { max: 500 }),
+    str(b.code, 'رقم العامل', { max: 40 }), b.task_id ? int(b.task_id, 'المهنة') : null, optPct(b.loss_pct, 'نسبة العجز'), str(b.note, 'ملاحظة', { max: 500 }), str(b.name_en, 'الاسم بالإنجليزي', { max: 120 }),
   ];
 }
 const dupName = (e) => { if (e.code === '23505') throw conflict('يوجد عامل/مكينة بنفس الاسم'); throw e; };
 
 r.post('/parties', PARTIES, async (req, res) => {
-  const p = await one('insert into gd_parties(name, kind, code, task_id, loss_pct, note) values ($1,$2,$3,$4,$5,$6) returning id', partyVals(req.body)).catch(dupName);
+  const p = await one('insert into gd_parties(name, kind, code, task_id, loss_pct, note, name_en) values ($1,$2,$3,$4,$5,$6,$7) returning id', partyVals(req.body)).catch(dupName);
   await audit(pool, req, 'golddesk.party_add', 'gd_party', p.id, { name: req.body.name });
   res.json(await partyRow(pool, p.id));
 });
@@ -111,7 +111,7 @@ r.put('/parties/:id', PARTIES, async (req, res) => {
   const id = int(req.params.id);
   const v = partyVals(req.body);
   const active = req.body.active === undefined ? true : req.body.active === true || req.body.active === 'true';
-  const done = await pool.query('update gd_parties set name=$2, kind=$3, code=$4, task_id=$5, loss_pct=$6, note=$7, active=$8 where id=$1', [id, ...v, active]).catch(dupName);
+  const done = await pool.query('update gd_parties set name=$2, kind=$3, code=$4, task_id=$5, loss_pct=$6, note=$7, name_en=$8, active=$9 where id=$1', [id, ...v, active]).catch(dupName);
   if (!done.rowCount) throw notFound('العامل غير موجود');
   await audit(pool, req, 'golddesk.party_edit', 'gd_party', id, { name: v[0], active });
   res.json(await partyRow(pool, id));
@@ -150,11 +150,18 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
   const note = str(b.note, 'ملاحظة', { max: 500 });
   // الأحجار (اختيارية): زركون/حجر/لؤلؤ بالجرام، ألماس بالقيراط
   const stones = [optW(b.zircon_g, 'وزن الزركون'), optW(b.stone_g, 'وزن الحجر'), optW(b.pearl_g, 'وزن اللؤلؤ'), optW(b.diamond_ct, 'قيراط الألماس')].map((v) => (v !== null && Number(v) === 0 ? null : v));
-  const move = await tx(async (db) => {
-    const p = (await db.query('select p.*, t.name tname, t.loss_pct tloss from gd_parties p left join gd_tasks t on t.id=p.task_id where p.id=$1 for update of p', [partyId])).rows[0];
+  const refId = b.ref_id ? int(b.ref_id, 'حركة التسليم') : null;
+  const transferTo = b.transfer_to ? int(b.transfer_to, 'المحوَّل إليه') : null;
+  if (transferTo) {
+    if (dir !== 'in') throw bad('التحويل يكون بعد الاستلام فقط');
+    if (transferTo === partyId) throw bad('لا يمكن التحويل لنفس العامل');
+    if (!has(req, 'golddesk.out')) throw forbidden('ليست لديك صلاحية تسليم الذهب لعامل آخر');
+  }
+  const insertMove = async (db, pid, d, { task: wanted, note: nt, ref }) => {
+    const p = (await db.query('select p.*, t.name tname, t.loss_pct tloss from gd_parties p left join gd_tasks t on t.id=p.task_id where p.id=$1 for update of p', [pid])).rows[0];
     if (!p) throw notFound('العامل غير موجود');
-    if (!p.active) throw conflict('هذا العامل موقوف');
-    let task = str(b.task, 'المهنة', { max: 60 }) || p.tname || null;
+    if (!p.active) throw conflict(`${p.name} موقوف`);
+    let task = wanted || p.tname || null;
     let pct = 0;
     if (task) {
       const t = (await db.query('select name, loss_pct from gd_tasks where name=$1', [task])).rows[0];
@@ -163,12 +170,22 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     }
     // نسبة خاصة بالعامل/المكينة تتقدم على نسبة المهنة
     if (p.loss_pct !== null) pct = Number(p.loss_pct);
-    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`, [partyId, dir, weight, karat, task, dir === 'in' ? pct : 0, pieces, note, req.user.id, ...stones])).rows[0];
-    await audit(db, req, dir === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
-    return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
+    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct, ref_id)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`, [pid, d, weight, karat, task, d === 'in' ? pct : 0, pieces, nt, req.user.id, ...stones, ref])).rows[0];
+    await audit(db, req, d === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
+    return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
+  };
+  const { move, transfer } = await tx(async (db) => {
+    if (refId) {
+      const r0 = (await db.query('select dir, voided_at from gd_moves where id=$1', [refId])).rows[0];
+      if (!r0 || r0.voided_at || r0.dir !== 'out') throw bad('باركود التسليم غير صالح');
+    }
+    const mv = await insertMove(db, partyId, dir, { task: str(b.task, 'المهنة', { max: 60 }), note, ref: refId });
+    // «استلم وحوّل»: نفس الوزن يُسلَّم مباشرة لعامل/مكينة أخرى
+    const tr = transferTo ? await insertMove(db, transferTo, 'out', { task: null, note: `محوّل من ${mv.party_name} (G${mv.no})`, ref: mv.id }) : null;
+    return { move: mv, transfer: tr };
   });
-  res.json({ move, party: await partyRow(pool, partyId) });
+  res.json({ move, transfer, party: await partyRow(pool, partyId) });
 });
 
 /** إلغاء حركة خاطئة (لا حذف): صاحب الحركة خلال 15 دقيقة، أو من لديه صلاحية الإدارة */
@@ -194,7 +211,7 @@ r.get('/moves/lookup', USE, async (req, res) => {
   const code = String(req.query.code || '').trim().toUpperCase().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
   const mm = code.match(/^G?-?(\d{3,9})$/);
   if (!mm) throw bad('رمز غير صالح');
-  const m = await one(`select ${MOVE_COLS}, p.name as party_name, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.no=$1`, [Number(mm[1])]);
+  const m = await one(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.no=$1`, [Number(mm[1])]);
   if (!m) throw notFound(`لا توجد حركة برقم ${mm[1]}`);
   res.json(m);
 });

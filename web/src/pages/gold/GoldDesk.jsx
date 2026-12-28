@@ -7,6 +7,7 @@ import { Btn, Field, Input, Select, Modal, Loader, ErrorBox, Empty, WeightInput,
 import { fmtW, fmtMoney, fmtDT } from '../../format.js';
 import { printGoldLabels, loadLabelCfg, saveLabelCfg, drawGoldLabel, moveCode } from '../../goldLabel.js';
 import { zebraPrinters } from '../../zebra.js';
+import { nameEn } from '../../translit.js';
 
 const KARATS = [18, 21, 22, 24];
 const KIND = { worker: 'عامل', machine: 'مكينة' };
@@ -149,12 +150,13 @@ function PartyView({ id, onPrintCfg }) {
   const print = async (m) => {
     try { await printGoldLabels([{ ...m, party_name: m.party_name || p?.name }]); } catch (e) { toast(e.message, 'bad'); }
   };
-  const saved = async ({ move }) => {
+  const saved = async ({ move, transfer }) => {
     setLast(move);
     reload();
     // الطباعة التلقائية: إعداد مستقل للاستلام (auto) وللتسليم (autoOut)
     const c = loadLabelCfg();
-    if ((move.dir === 'in' ? c.auto : c.autoOut) !== false) print(move);
+    const list = [move, transfer].filter((m) => m && (m.dir === 'in' ? c.auto : c.autoOut) !== false);
+    if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
   const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
@@ -166,7 +168,7 @@ function PartyView({ id, onPrintCfg }) {
       <div className="page-h">
         <div>
           <Link to="/gold" className="back">→ كل العمال</Link>
-          <h1>{p.name} {p.code && <span className="gd-code">{p.code}</span>}</h1>
+          <h1>{p.name} {p.code && <span className="gd-code">{p.code}</span>} <span className="gd-h-en" dir="ltr">{nameEn(p)}</span></h1>
           <p className="text-body-secondary mb-0">{KIND[p.kind]}{p.task_name ? ` · ${p.task_name}` : ''}{!p.active ? ' · موقوف' : ''}</p>
         </div>
         <div className="hrow gap wrap no-print">
@@ -270,20 +272,51 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [auto, setAuto] = useState(() => loadLabelCfg()[autoKey] !== false);
   const [run, busy] = useAction();
   const ref = useRef(null);
-  useEffect(() => { ref.current?.focus(); }, []);
+  const codeRef = useRef(null);
+  const toast = useToast();
+  const { can } = useAuth();
+  // الاستلام مقابل باركود التسليم: يُملأ الوزن والعيار والأحجار من حركة التسليم ويمكن تعديلها
+  const [code, setCode] = useState('');
+  const [refMove, setRefMove] = useState(null);
+  const [trOpen, setTrOpen] = useState(false);
+  const [trQ, setTrQ] = useState('');
+  const { data: all } = useFetch(trOpen ? '/gold-desk/parties' : null);
+  useEffect(() => { (dir === 'in' ? codeRef : ref).current?.focus(); }, [dir]);
   const active = tasks.filter((t) => t.active);
-  const submit = (e) => {
-    e.preventDefault();
+  const scan = (e) => {
+    e?.preventDefault();
+    const c = code.trim();
+    if (!c) return;
+    run(async () => {
+      const m = await api.get(`/gold-desk/moves/lookup?code=${encodeURIComponent(c)}`);
+      if (m.dir !== 'out') throw new Error('هذا الباركود ليس باركود تسليم');
+      if (m.voided_at) throw new Error('حركة التسليم هذه ملغاة');
+      if (m.party_id !== party.id) toast(`انتبه: هذا الباركود مسلّم إلى ${m.party_name} وليس ${party.name}`, 'bad');
+      setRefMove(m); setCode('');
+      setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat));
+      if (m.task && party.kind === 'worker') setTask(m.task);
+      setPieces(m.pieces ? String(m.pieces) : '');
+      setSt(Object.fromEntries(STONES.map(([k]) => [k, m[k] ? String(m[k]) : ''])));
+      setTimeout(() => ref.current?.select?.() || ref.current?.focus(), 0);
+    });
+  };
+  const submit = (e, to = null) => {
+    e?.preventDefault();
     if (!(Number(weight) > 0)) { ref.current?.focus(); return; }
+    setTrOpen(false);
     run(async () => {
       setPref('gd_karat', karat);
       saveLabelCfg({ ...loadLabelCfg(), [autoKey]: auto });
-      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces, note, ...st });
-      setWeight(''); setPieces(''); setNote(''); setSt(Object.fromEntries(STONES.map(([k]) => [k, ''])));
-      ref.current?.focus();
+      const refNote = refMove ? `مقابل ${moveCode(refMove)}` : '';
+      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces,
+        note: [refNote, note].filter(Boolean).join(' — '), ref_id: refMove?.id || null, transfer_to: to?.id || null, ...st });
+      setWeight(''); setPieces(''); setNote(''); setRefMove(null); setSt(Object.fromEntries(STONES.map(([k]) => [k, ''])));
+      (dir === 'in' ? codeRef : ref).current?.focus();
       onSaved(r);
-    }, dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
+    }, to ? `تم الاستلام والتحويل إلى ${to.name}` : dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
   };
+  const diff = refMove && weight !== '' ? Math.round((Number(weight) - refMove.weight) * 1000) / 1000 : null;
+  const targets = (all || []).filter((x) => x.active && x.id !== party.id && (!trQ || x.name.includes(trQ.trim()) || nameEn(x).toLowerCase().includes(trQ.trim().toLowerCase()) || (x.code || '').includes(trQ.trim())));
   const after = dir === 'out' ? party.balance + Number(weight || 0) : party.balance - Number(weight || 0);
   // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
   const parts = [['ذهب', Number(weight) || 0], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', Number(st.pearl_g) || 0],
@@ -292,7 +325,25 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   return (
     <form onSubmit={submit} className={`gd-form ${dir}`}>
       <div className="gd-form-h">
-        <span>{dir === 'out' ? `📤 تسليم ذهب إلى ${party.name}` : `📥 استلام ذهب من ${party.name}`}</span>
+        <span className="gd-who">
+          <small>{dir === 'out' ? '📤 تسليم ذهب إلى' : '📥 استلام ذهب من'}</small>
+          <b>{party.name}</b>
+          <span className="gd-who-en" dir="ltr">{dir === 'out' ? 'Deliver to' : 'Receive from'} {nameEn(party)}</span>
+        </span>
+        {dir === 'in' && (
+          <span className="gd-scan">
+            <small>امسح باركود التسليم (اختياري)</small>
+            <input ref={codeRef} className="form-control" dir="ltr" value={code} placeholder="امسح هنا ▮▯▮▮▯" onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') scan(e); }} />
+            {refMove && (
+              <span className="gd-ref">
+                مقابل <b>{moveCode(refMove)}</b> · المسلّم {fmtW(refMove.weight)} {refMove.party_id !== party.id ? `(إلى ${refMove.party_name})` : ''}
+                {diff !== null && diff !== 0 && <b className={diff > 0 ? 'up' : 'down'}> · {diff > 0 ? 'زيادة' : 'نقص'} {fmtW(Math.abs(diff))}</b>}
+                <button type="button" className="btn-x" title="إلغاء الربط" onClick={() => setRefMove(null)}>×</button>
+              </span>
+            )}
+          </span>
+        )}
         <span className="gd-total">
           <small>{dir === 'out' ? 'الوزن الإجمالي المسلّم للعامل' : 'الوزن الإجمالي المستلم من العامل'}</small>
           <b>{g(total)}</b>
@@ -323,7 +374,31 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       </div>
       <div className="gd-form-f">
         <div className="small text-body-secondary">الرصيد بعد الحفظ: <b>{g(after)}</b></div>
-        {<label className="form-check m-0"><input type="checkbox" className="form-check-input" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> <span className="form-check-label">طباعة الباركود تلقائياً</span></label>}
+        <div className="hrow gap gd-mid">
+          <label className="form-check m-0"><input type="checkbox" className="form-check-input" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> <span className="form-check-label">طباعة الباركود تلقائياً</span></label>
+          {dir === 'in' && can('golddesk.out') && (
+            <div className="gd-tr">
+              <Btn kind="ghost" type="button" onClick={() => { setTrOpen(!trOpen); setTrQ(''); }}>🔁 استلم وحوّل إلى ▾</Btn>
+              {trOpen && (
+                <div className="gd-tr-menu">
+                  <input className="form-control form-control-sm" autoFocus placeholder="ابحث باسم العامل أو المكينة" value={trQ} onChange={(e) => setTrQ(e.target.value)} />
+                  {!all && <div className="p-2 small">…</div>}
+                  {['worker', 'machine'].map((k) => targets.some((x) => x.kind === k) && (
+                    <div key={k}>
+                      <div className="gd-tr-g">{k === 'worker' ? 'العمال' : 'المكائن'}</div>
+                      {targets.filter((x) => x.kind === k).map((x) => (
+                        <button key={x.id} type="button" onClick={() => submit(null, x)}>
+                          <span>{x.name} <small dir="ltr">{nameEn(x)}</small></span><small>{x.task_name || ''}</small>
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                  {all && !targets.length && <div className="p-2 small text-body-secondary">لا نتائج</div>}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <div className="hrow gap">
           <Btn kind="ghost" type="button" onClick={onCancel}>إغلاق</Btn>
           <Btn type="submit" size="lg" loading={busy} kind={dir === 'out' ? 'primary' : 'ok'}>{dir === 'out' ? 'حفظ التسليم' : 'حفظ الاستلام'}</Btn>
@@ -496,7 +571,7 @@ function PartyModal({ open, party, tasks, onClose, onSaved }) {
   useEffect(() => { if (open) setF(party ? { ...party, loss_pct: party.loss_pct ?? '' } : { kind: 'worker', name: '', code: '', task_id: '', loss_pct: '', note: '', active: true }); }, [open, party]);
   if (!open) return null;
   const save = () => run(async () => {
-    const body = { name: f.name, kind: f.kind, code: f.code, task_id: f.task_id || null, loss_pct: f.loss_pct, note: f.note, active: f.active !== false };
+    const body = { name: f.name, name_en: f.name_en, kind: f.kind, code: f.code, task_id: f.task_id || null, loss_pct: f.loss_pct, note: f.note, active: f.active !== false };
     const r = party ? await api.put(`/gold-desk/parties/${party.id}`, body) : await api.post('/gold-desk/parties', body);
     onSaved(r);
   }, 'تم الحفظ');
@@ -505,6 +580,7 @@ function PartyModal({ open, party, tasks, onClose, onSaved }) {
       <div className="chips">{Object.entries(KIND).map(([k, l]) => <button key={k} type="button" className={`chip ${f.kind === k ? 'on' : ''}`} onClick={() => setF({ ...f, kind: k })}>{l}</button>)}</div>
       <div className="grid g2">
         <Field label="الاسم"><Input value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
+        <Field label="الاسم بالإنجليزي" hint="يُكتب تلقائياً إن تُرك فارغاً"><Input dir="ltr" value={f.name_en || ''} placeholder={nameEn({ name: f.name })} onChange={(e) => setF({ ...f, name_en: e.target.value })} /></Field>
         <Field label="رقم العامل (اختياري)"><Input dir="ltr" value={f.code || ''} onChange={(e) => setF({ ...f, code: e.target.value })} /></Field>
         {f.kind === 'worker' && <Field label="المهنة"><Select value={f.task_id || ''} onChange={(e) => setF({ ...f, task_id: e.target.value })} placeholder="—" options={tasks.map((t) => [t.id, `${t.name} (${t.loss_pct}%)`])} /></Field>}
         <Field label="نسبة عجز خاصة % (اختياري)" hint={f.kind === 'machine' ? 'العجز الطبيعي للمكينة من الوزن المستلم' : 'تتقدم على نسبة المهنة'}><Input dir="ltr" inputMode="decimal" value={f.loss_pct ?? ''} onChange={(e) => setF({ ...f, loss_pct: e.target.value.replace(/[^\d.]/g, '') })} /></Field>

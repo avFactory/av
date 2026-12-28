@@ -1313,8 +1313,37 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-big span { font-size: 1.8rem; line-height: 1; }
 .gd-big b { font-size: 1.15rem; }
 .gd-big small { color: var(--muted, #6e6b66); }
-.gd-big.out:hover, .gd-big.out.on { border-color: #a8844a; background: var(--gold-soft); }
-.gd-big.in:hover, .gd-big.in.on { border-color: #2e7d4f; background: rgba(46,125,79,.08); }
+/* ألوان واضحة لا يُخلط بينها: التسليم ذهبي/برتقالي، والاستلام أخضر */
+.gd-big.out { border-color: #c98a2b; background: #fff4e0; color: #7a4a06; }
+.gd-big.in { border-color: #2e7d4f; background: #e6f4ec; color: #1d5a37; }
+.gd-big small { color: inherit; opacity: .8; }
+.gd-big b { font-size: 1.3rem; }
+.gd-big.out:hover { background: #ffe9c2; }
+.gd-big.in:hover { background: #d3ecdd; }
+.gd-big.out.on { background: #c98a2b; color: #fff; box-shadow: 0 4px 14px rgba(201,138,43,.4); }
+.gd-big.in.on { background: #2e7d4f; color: #fff; box-shadow: 0 4px 14px rgba(46,125,79,.4); }
+.gd-form.out { background: #fffaf1; }
+.gd-form.in { background: #f5fbf7; }
+.gd-who { display: flex; flex-direction: column; line-height: 1.25; }
+.gd-who small { font-size: .95rem; font-weight: 700; opacity: .75; }
+.gd-who b { font-size: 2rem; font-weight: 900; }
+.gd-form.out .gd-who b { color: #9a6514; }
+.gd-form.in .gd-who b { color: #1d5a37; }
+.gd-who-en { font-size: 1.05rem; font-weight: 600; opacity: .7; }
+.gd-h-en { font-size: 1rem; font-weight: 600; opacity: .6; }
+.gd-scan { display: flex; flex-direction: column; gap: 4px; flex: 0 1 340px; min-width: 220px; }
+.gd-scan small { font-size: .78rem; font-weight: 600; opacity: .75; }
+.gd-scan input { font-size: 1.15rem; text-align: center; font-weight: 700; border: 2px dashed #2e7d4f; }
+.gd-ref { font-size: .82rem; font-weight: 600; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; }
+.gd-ref .up { color: #1d6fb8; } .gd-ref .down { color: #b3261e; }
+.gd-ref .btn-x { border: 0; background: none; font-weight: 800; margin-inline-start: 6px; cursor: pointer; }
+.gd-mid { align-items: center; }
+.gd-tr { position: relative; }
+.gd-tr-menu { position: absolute; bottom: calc(100% + 6px); inset-inline-start: 0; z-index: 30; width: 320px; max-height: 360px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 8px; }
+.gd-tr-g { font-size: .75rem; font-weight: 800; opacity: .6; padding: 8px 6px 2px; }
+.gd-tr-menu button { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; border: 0; background: none; padding: 8px; border-radius: 8px; text-align: start; font: inherit; color: inherit; cursor: pointer; }
+.gd-tr-menu button:hover { background: var(--gold-soft); }
+.gd-tr-menu button small { opacity: .6; }
 .gd-form { border: 2px solid var(--line); border-radius: 16px; padding: 16px; background: var(--card); margin-bottom: 12px; }
 .gd-form.out { border-color: #a8844a; }
 .gd-form.in { border-color: #2e7d4f; }
