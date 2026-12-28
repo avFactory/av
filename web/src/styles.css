@@ -1317,7 +1317,12 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-form { border: 2px solid var(--line); border-radius: 16px; padding: 16px; background: var(--card); margin-bottom: 12px; }
 .gd-form.out { border-color: #a8844a; }
 .gd-form.in { border-color: #2e7d4f; }
-.gd-form-h { font-weight: 800; font-size: 1.1rem; margin-bottom: 10px; }
+.gd-form-h { font-weight: 800; font-size: 1.1rem; margin-bottom: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.gd-total { display: flex; flex-direction: column; align-items: flex-end; background: var(--gold-soft); border: 1px solid var(--gold); border-radius: 12px; padding: 6px 14px; }
+.gd-form.in .gd-total { background: rgba(46,125,79,.08); border-color: rgba(46,125,79,.45); }
+.gd-total small { font-weight: 600; font-size: .78rem; color: var(--muted, #6e6b66); }
+.gd-total b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.gd-total .gd-total-parts { font-weight: 500; }
 .gd-form-grid { display: grid; grid-template-columns: minmax(180px, 1.1fr) auto 1.6fr; gap: 12px 16px; align-items: start; }
 .gd-form-grid .gd-note { grid-column: span 2; }
 .gd-stones { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

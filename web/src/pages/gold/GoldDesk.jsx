@@ -285,9 +285,20 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
     }, dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
   };
   const after = dir === 'out' ? party.balance + Number(weight || 0) : party.balance - Number(weight || 0);
+  // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
+  const parts = [['ذهب', Number(weight) || 0], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', Number(st.pearl_g) || 0],
+    ['ألماس', (Number(st.diamond_ct) || 0) * 0.2, Number(st.diamond_ct) || 0]].filter(([, w]) => w > 0);
+  const total = parts.reduce((a, [, w]) => a + w, 0);
   return (
     <form onSubmit={submit} className={`gd-form ${dir}`}>
-      <div className="gd-form-h">{dir === 'out' ? `📤 تسليم ذهب إلى ${party.name}` : `📥 استلام ذهب من ${party.name}`}</div>
+      <div className="gd-form-h">
+        <span>{dir === 'out' ? `📤 تسليم ذهب إلى ${party.name}` : `📥 استلام ذهب من ${party.name}`}</span>
+        <span className="gd-total">
+          <small>{dir === 'out' ? 'الوزن الإجمالي المسلّم للعامل' : 'الوزن الإجمالي المستلم من العامل'}</small>
+          <b>{g(total)}</b>
+          {parts.length > 1 && <small className="gd-total-parts">{parts.map(([l, w, ct]) => `${l} ${fmtW(w)}${ct ? ` (${ct} قيراط)` : ''}`).join(' + ')}</small>}
+        </span>
+      </div>
       <div className="gd-form-grid">
         <Field label="الوزن (جرام)" className="gd-w">
           <WeightInput big value={weight} onChange={setWeight} ref={ref} />
