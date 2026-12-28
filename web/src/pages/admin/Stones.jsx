@@ -76,6 +76,7 @@ export default function Stones() {
       actions={<>
         {can('links.stones') && <ShareStock />}
         {can('stones.manage') && <Btn kind="ghost" onClick={() => setImp({ step: 1 })}>استيراد من Excel</Btn>}
+        {can('stones.reset') && <StonesReset onDone={reloadAll} />}
         <a className="btn btn-outline-secondary" href="/api/stones/inventory.xlsx">تصدير Excel</a>
         {can('stones.manage') && <Btn kind="ghost" onClick={() => setShapesOpen(true)}>التصنيفات</Btn>}
         {can('stones.manage') && <Btn onClick={() => setNewItem({ shape_id: shapes[0]?.id, stone_type: 'ألماس مخبري' })}>صنف جديد</Btn>}
@@ -323,6 +324,32 @@ function ShareStock() {
           <Btn kind="danger" loading={busy} onClick={rotate}>إيقاف الرابط وإنشاء رابط جديد</Btn>
         </div>
       </Modal>
+    </>
+  );
+}
+
+/** تصفير مخزون الألماس قبل إعادة الاستيراد (للمدير)، مع نسخة احتياطية في قاعدة البيانات */
+function StonesReset({ onDone }) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [withItems, setWithItems] = useState(true);
+  const [run, busy] = useAction();
+  const go = () => run(async () => {
+    const r = await api.post('/stones/reset', { confirm, with_items: withItems });
+    setOpen(false); setConfirm(''); onDone();
+    return r;
+  }, 'تم تصفير مخزون الألماس');
+  return (
+    <>
+      <Btn kind="danger" onClick={() => setOpen(true)}>🗑 تصفير المخزون</Btn>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title="تصفير مخزون الألماس والأحجار">
+          <p className="small">تصير كل أرصدة الألماس صفراً: يُفك الحجز على الطلبات، ويُرجع ما لدى العمال، ثم يُسوّى المخزن إلى صفر — كلها بحركات موثقة باسم «تصفير المخزون» (سجل الحركات القديم يبقى كما هو ولا يُحذف). بعدها استورد ملف المخزون من جديد.</p>
+          <label className="form-check mb-2"><input type="checkbox" className="form-check-input" checked={withItems} onChange={(e) => setWithItems(e.target.checked)} /> <span className="form-check-label">إخفاء كل الأصناف أيضاً <small className="text-body-secondary">(الموجود منها في ملف الاستيراد يظهر من جديد تلقائياً، وربط المنتجات بالأصناف لا يتأثر)</small></span></label>
+          <Field label="للتأكيد اكتب: تصفير"><Input value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+          <div className="hrow gap justify-content-end"><Btn kind="ghost" onClick={() => setOpen(false)}>إلغاء</Btn><Btn kind="danger" loading={busy} disabled={confirm.trim() !== 'تصفير'} onClick={go}>تصفير الآن</Btn></div>
+        </Modal>
+      )}
     </>
   );
 }

@@ -162,8 +162,9 @@ async function planImport(db, rows) {
     const p = r0.shape ? { ...parseStoneName(name, shapes), shape: r0.shape, size_label: r0.size_label ?? parseStoneName(name, shapes).size_label } : parseStoneName(name, shapes);
     const shape = shapes.find((s) => s.name === p.shape);
     const tCount = r0.count == null || r0.count === '' ? null : int(r0.count, `العدد للصنف "${name}"`, { min: 0 });
-    const lot = (await db.query(`select l.id, l.lot_no, b.stock_carats::text, b.stock_count from stone_lots l join stone_lot_balances b on b.lot_id=l.id
-        where l.active and l.shape_id=$1 and coalesce(l.size_label,'')=coalesce($2,'') and l.stone_type=$3 and l.color is null and l.clarity is null`,
+    const lot = (await db.query(`select l.id, l.lot_no, l.active, b.stock_carats::text, b.stock_count from stone_lots l join stone_lot_balances b on b.lot_id=l.id
+        where l.shape_id=$1 and coalesce(l.size_label,'')=coalesce($2,'') and l.stone_type=$3 and l.color is null and l.clarity is null
+        order by l.active desc, l.id desc limit 1`,
       [shape.id, p.size_label, p.stone_type])).rows[0];
     const current = lot ? lot.stock_carats : '0';
     const diff = Number((Number(target) - Number(current)).toFixed(4));
@@ -171,8 +172,8 @@ async function planImport(db, rows) {
     const currentCount = lot ? Number(lot.stock_count) : 0;
     const countDiff = tCount === null ? 0 : tCount - currentCount;
     plan.push({ name, shape: shape.name, shape_id: shape.id, size_label: p.size_label, size_unit: p.size_unit, size_value: p.size_value, stone_type: p.stone_type,
-      lot_id: lot?.id ?? null, lot_no: lot?.lot_no ?? null, current, target, diff, current_count: currentCount, target_count: tCount, count_diff: countDiff,
-      action: !lot ? 'create' : diff === 0 && countDiff === 0 ? 'none' : 'adjust' });
+      lot_id: lot?.id ?? null, lot_no: lot?.lot_no ?? null, inactive: lot ? !lot.active : false, current, target, diff, current_count: currentCount, target_count: tCount, count_diff: countDiff,
+      action: !lot ? 'create' : diff === 0 && countDiff === 0 && lot.active ? 'none' : 'adjust' });
   }
   return plan;
 }
@@ -214,7 +215,9 @@ r.post('/import/commit', requirePerm('stones.manage'), async (req, res) => {
           [p.stone_type, p.shape, p.shape_id, p.size_label, p.size_unit, p.size_value, `مستورد: ${p.name}`, req.user.id])).rows[0].id;
         created++;
         if (Number(p.target) > 0 || p.target_count > 0) await db.query("insert into stone_movements(lot_id, kind, carats, count, note, created_by) values ($1,'in',$2,$3,$4,$5)", [lotId, p.target, p.target_count || 0, note, req.user.id]);
-      } else if (p.diff !== 0 || p.count_diff !== 0) {
+      } else if (p.diff !== 0 || p.count_diff !== 0 || p.inactive) {
+        // صنف مخفي (بعد التصفير) موجود في الملف: يظهر من جديد
+        if (p.inactive) await db.query('update stone_lots set active=true where id=$1', [lotId]);
         await db.query('select pg_advisory_xact_lock(hashtext($1))', [`stone:${lotId}`]);
         const why = `${note} (من ${p.current} إلى ${p.target} قيراط${p.target_count !== null ? `، العدد من ${p.current_count} إلى ${p.target_count}` : ''})`;
         // القيراط والعدد في نفس الاتجاه: حركة واحدة، وإلا حركتان (زيادة ونقص)
@@ -226,6 +229,43 @@ r.post('/import/commit', requirePerm('stones.manage'), async (req, res) => {
     }
     await audit(db, req, 'stone.import', 'stone_lot', null, { note, items: plan.length, created, adjusted, total_carats: plan.reduce((s, p) => s + Number(p.target), 0).toFixed(4), total_count: plan.reduce((s, p) => s + (p.target_count || 0), 0) });
     return { items: plan.length, created, adjusted };
+  }));
+});
+
+/** تصفير المخزون بحركات موثقة (السجل محمي من الحذف): فك الحجز، إرجاع ما لدى العمال، ثم تسوية المخزن إلى صفر.
+ *  اختيارياً تُخفى كل الأصناف، ويعيد الاستيراد إظهار الموجود منها في الملف */
+r.post('/reset', requirePerm('stones.reset'), async (req, res) => {
+  if (String(req.body.confirm || '').trim() !== 'تصفير') throw bad('اكتب كلمة «تصفير» للتأكيد');
+  const hide = req.body.with_items === true || req.body.with_items === 'true';
+  const note = 'تصفير المخزون قبل إعادة الاستيراد';
+  res.json(await tx(async (db) => {
+    await db.query("select pg_advisory_xact_lock(hashtext('stone_import'))");
+    await db.query('lock table stone_movements in share row exclusive mode');
+    const LIVE = `m.kind <> 'reversal' and not exists (select 1 from stone_movements r where r.reverses_id = m.id)`;
+    const ins = (kind, lot, c, n, order, worker, stage) => db.query(
+      'insert into stone_movements(lot_id, kind, carats, count, order_id, worker_id, stage_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [lot, kind, Math.max(Number(c), 0).toFixed(4), Math.max(Number(n), 0), order, worker, stage, note, req.user.id]);
+    let moves = 0;
+    // 1) الحجز على الطلبات
+    for (const x of (await db.query(`select lot_id, order_id, sum(case kind when 'allocate' then carats else -carats end) c, sum(case kind when 'allocate' then count else -count end)::int n
+        from stone_movements m where kind in ('allocate','deallocate') and ${LIVE} group by lot_id, order_id`)).rows) {
+      if (Number(x.c) > 0 || x.n > 0) { await ins('deallocate', x.lot_id, x.c, x.n, x.order_id, null, null); moves++; }
+    }
+    // 2) ما لدى العمال يُرجع للمخزن
+    for (const x of (await db.query(`select lot_id, worker_id, order_id, max(stage_id) stage_id,
+          sum(case kind when 'issue' then carats else -carats end) c, sum(case kind when 'issue' then count else -count end)::int n
+        from stone_movements m where kind in ('issue','return','used','lost') and ${LIVE} group by lot_id, worker_id, order_id`)).rows) {
+      if (Number(x.c) > 0 || x.n > 0) { await ins('return', x.lot_id, x.c, x.n, x.order_id, x.worker_id, x.stage_id); moves++; }
+    }
+    // 3) تسوية رصيد المخزن إلى صفر (القيراط والعدد)
+    for (const x of (await db.query('select lot_id, stock_carats c, stock_count::int n from stone_lot_balances')).rows) {
+      const c = Number(x.c), n = x.n;
+      if (c > 0 || n > 0) { await ins('adjust_out', x.lot_id, Math.max(c, 0), Math.max(n, 0), null, null, null); moves++; }
+      if (c < 0 || n < 0) { await ins('adjust_in', x.lot_id, Math.max(-c, 0), Math.max(-n, 0), null, null, null); moves++; }
+    }
+    const hidden = hide ? (await db.query('update stone_lots set active=false where active')).rowCount : 0;
+    await audit(db, req, 'stone.reset', 'stone_lot', null, { moves, hidden });
+    return { moves, hidden };
   }));
 });
 

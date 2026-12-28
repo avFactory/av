@@ -80,6 +80,20 @@ test('استيراد ملف Excel: معاينة ثم اعتماد، وإعادة
   assert.equal(Number(after2.stock_carats), 2000);
   const shapes = await call('GET', '/stones/shapes');
   assert.equal(shapes.find((s) => s.name === 'راوند').items, 3);
+  // التصفير بحركات موثقة: كلمة التأكيد، كل الأرصدة صفر، إخفاء الأصناف؛ ثم إعادة الاستيراد تُظهرها بأرصدتها
+  const { pool } = await import('../src/db.js');
+  assert.equal((await fetch(base + '/api/stones/reset', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ confirm: 'لا' }) })).status, 400);
+  const nMov = (await pool.query('select count(*)::int n from stone_movements')).rows[0].n;
+  const rs = await call('POST', '/stones/reset', { confirm: 'تصفير', with_items: true });
+  assert.ok(rs.moves > 0 && rs.hidden === 8);
+  assert.ok((await pool.query('select count(*)::int n from stone_movements')).rows[0].n > nMov, 'لا يُحذف شيء من السجل');
+  assert.equal((await pool.query('select count(*)::int n from stone_lot_balances where stock_carats <> 0 or stock_count <> 0')).rows[0].n, 0);
+  assert.equal((await call('GET', '/stones')).length, 0);
+  const res3 = await call('POST', '/stones/import/commit', { rows });
+  assert.deepEqual([res3.created, res3.adjusted], [0, 8]);
+  const back = await call('GET', '/stones');
+  assert.equal(back.length, 8);
+  assert.equal(Number(back.find((l) => l.id === r025.id).stock_carats), 2000);
 });
 
 test('استيراد الألماس مع عمود العدد: إنشاء بالعدد، وجرد العدد والقيراط في اتجاهين مختلفين، ونموذج الملف', async () => {
