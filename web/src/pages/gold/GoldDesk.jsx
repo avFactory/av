@@ -297,7 +297,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       if (dir === 'out' && m.dir === 'out') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
       setRefMove(m); setCode('');
       setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat));
-      if (m.task && party.kind === 'worker') setTask(m.task);
+      if (dir === 'in' && m.task && party.kind === 'worker' && m.party_id === party.id) setTask(m.task);
       setPieces(m.pieces ? String(m.pieces) : '');
       setSt(Object.fromEntries(STONES.map(([k]) => [k, m[k] ? String(m[k]) : ''])));
       setTimeout(() => ref.current?.select?.() || ref.current?.focus(), 0);
