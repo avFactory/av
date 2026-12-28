@@ -10,7 +10,8 @@ export const loadLabelCfg = () => {
 };
 export const saveLabelCfg = (c) => { try { localStorage.setItem(LABEL_KEY, JSON.stringify(c)); } catch { /* ignore */ } };
 
-export const moveCode = (m) => `G${m.no}`;
+/** رقم الباركود: باركود القطعة من 6 خانات (000001)، والحركات القديمة G+رقم */
+export const moveCode = (m) => (m.lot ? String(m.lot).padStart(6, '0') : `G${m.no}`);
 const two = (n) => String(n).padStart(2, '0');
 const stamp = (d) => { const x = new Date(d); return `${two(x.getDate())}/${two(x.getMonth() + 1)}/${x.getFullYear()} ${two(x.getHours())}:${two(x.getMinutes())}`; };
 

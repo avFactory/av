@@ -1494,7 +1494,14 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const tr = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '9.9', ref_id: o1.id, transfer_to: mc.id })).data;
   assert.equal(tr.move.ref_id, o1.id);
   assert.deepEqual([tr.transfer.party_id, tr.transfer.dir, tr.transfer.weight, tr.transfer.ref_id], [mc.id, 'out', 9.9, tr.move.id]);
-  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '1', ref_id: tr.move.id })).status, 400, 'باركود استلام ليس تسليماً');
+  // باركود القطعة: نفس الرقم في التسليم والاستلام والتحويل، والبحث به يعطي آخر حركة (عند من هي الآن)
+  assert.ok(o1.lot > 0);
+  assert.deepEqual([tr.move.lot, tr.transfer.lot], [o1.lot, o1.lot]);
+  const nowAt = (await call('GET', `/gold-desk/moves/lookup?code=${String(o1.lot).padStart(6, '0')}`)).data;
+  assert.deepEqual([nowAt.id, nowAt.party_id], [tr.transfer.id, mc.id]);
+  const o2 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1' })).data.move;
+  assert.ok(o2.lot > o1.lot, 'تسليم بدون باركود يصدر رقماً جديداً');
+  await call('POST', `/gold-desk/moves/${o2.id}/void`, { reason: 'تجربة' });
   await call('POST', `/gold-desk/moves/${tr.transfer.id}/void`, { reason: 'تجربة' });
   await call('POST', `/gold-desk/moves/${tr.move.id}/void`, { reason: 'تجربة' });
   await call('POST', `/gold-desk/moves/${o1.id}/void`, { reason: 'تجربة' });

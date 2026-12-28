@@ -144,8 +144,8 @@ function PartyView({ id, onPrintCfg }) {
   useEffect(() => { setLast(null); }, [id]);
 
   // بيانات «تسليم هذا الوزن لعامل آخر» تُقرأ مرة واحدة قبل تنظيف الرابط
-  const [prefill] = useState(() => ({ weight: sp.get('w') || '', karat: sp.get('k') || '', note: sp.get('note') || '', ...Object.fromEntries(STONES.map(([k]) => [k, sp.get(k) || ''])) }));
-  useEffect(() => { if (sp.get('w')) { ['w', 'k', 'note', 'dir', ...STONES.map(([k]) => k)].forEach((k) => sp.delete(k)); setSp(sp, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [prefill] = useState(() => ({ ref: sp.get('ref') || '', weight: sp.get('w') || '', karat: sp.get('k') || '', note: sp.get('note') || '', ...Object.fromEntries(STONES.map(([k]) => [k, sp.get(k) || ''])) }));
+  useEffect(() => { if (sp.get('w') || sp.get('ref')) { ['ref', 'w', 'k', 'note', 'dir', ...STONES.map(([k]) => k)].forEach((k) => sp.delete(k)); setSp(sp, { replace: true }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const print = async (m) => {
     try { await printGoldLabels([{ ...m, party_name: m.party_name || p?.name }]); } catch (e) { toast(e.message, 'bad'); }
@@ -155,7 +155,8 @@ function PartyView({ id, onPrintCfg }) {
     reload();
     // الطباعة التلقائية: إعداد مستقل للاستلام (auto) وللتسليم (autoOut)
     const c = loadLabelCfg();
-    const list = [move, transfer].filter((m) => m && (m.dir === 'in' ? c.auto : c.autoOut) !== false);
+    // يُطبع الباركود فقط عند صدور رقم جديد؛ الحركة على باركود موجود (ممسوح أو محوّل) لا تطبع ملصقاً ثانياً
+    const list = [move].filter((m) => !m.ref_id && (m.dir === 'in' ? c.auto : c.autoOut) !== false);
     if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
@@ -282,16 +283,18 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [trQ, setTrQ] = useState('');
   const { data: all } = useFetch(trOpen ? '/gold-desk/parties' : null);
   useEffect(() => { (dir === 'in' ? codeRef : ref).current?.focus(); }, [dir]);
+  const [code0] = useState(prefill.ref || '');
+  useEffect(() => { if (code0) scan(null, code0); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const active = tasks.filter((t) => t.active);
-  const scan = (e) => {
+  const scan = (e, given) => {
     e?.preventDefault();
-    const c = code.trim();
+    const c = (given || code).trim();
     if (!c) return;
     run(async () => {
       const m = await api.get(`/gold-desk/moves/lookup?code=${encodeURIComponent(c)}`);
-      if (m.dir !== 'out') throw new Error('هذا الباركود ليس باركود تسليم');
-      if (m.voided_at) throw new Error('حركة التسليم هذه ملغاة');
-      if (m.party_id !== party.id) toast(`انتبه: هذا الباركود مسلّم إلى ${m.party_name} وليس ${party.name}`, 'bad');
+      if (m.voided_at) throw new Error('هذه الحركة ملغاة');
+      if (dir === 'in' && !(m.dir === 'out' && m.party_id === party.id)) toast(m.dir === 'out' ? `انتبه: هذا الباركود مسلّم إلى ${m.party_name} وليس ${party.name}` : `انتبه: هذا الباركود مستلم من ${m.party_name} ولم يُسلَّم لـ ${party.name}`, 'bad');
+      if (dir === 'out' && m.dir === 'out') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
       setRefMove(m); setCode('');
       setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat));
       if (m.task && party.kind === 'worker') setTask(m.task);
@@ -307,9 +310,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
     run(async () => {
       setPref('gd_karat', karat);
       saveLabelCfg({ ...loadLabelCfg(), [autoKey]: auto });
-      const refNote = refMove ? `مقابل ${moveCode(refMove)}` : '';
       const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces,
-        note: [refNote, note].filter(Boolean).join(' — '), ref_id: refMove?.id || null, transfer_to: to?.id || null, ...st });
+        note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...st });
       setWeight(''); setPieces(''); setNote(''); setRefMove(null); setSt(Object.fromEntries(STONES.map(([k]) => [k, ''])));
       (dir === 'in' ? codeRef : ref).current?.focus();
       onSaved(r);
@@ -330,14 +332,14 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
           <b>{party.name}</b>
           <span className="gd-who-en" dir="ltr">{dir === 'out' ? 'Deliver to' : 'Receive from'} {nameEn(party)}</span>
         </span>
-        {dir === 'in' && (
-          <span className="gd-scan">
-            <small>امسح باركود التسليم (اختياري)</small>
+        {(
+          <span className="gd-scanf">
+            <small>{dir === 'in' ? 'امسح باركود القطعة (اختياري)' : 'امسح باركود القطعة إن كان عليها باركود (اختياري)'}</small>
             <input ref={codeRef} className="form-control" dir="ltr" value={code} placeholder="امسح هنا ▮▯▮▮▯" onChange={(e) => setCode(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') scan(e); }} />
             {refMove && (
               <span className="gd-ref">
-                مقابل <b>{moveCode(refMove)}</b> · المسلّم {fmtW(refMove.weight)} {refMove.party_id !== party.id ? `(إلى ${refMove.party_name})` : ''}
+                باركود <b dir="ltr">{moveCode(refMove)}</b> · الوزن السابق {fmtW(refMove.weight)}
                 {diff !== null && diff !== 0 && <b className={diff > 0 ? 'up' : 'down'}> · {diff > 0 ? 'زيادة' : 'نقص'} {fmtW(Math.abs(diff))}</b>}
                 <button type="button" className="btn-x" title="إلغاء الربط" onClick={() => setRefMove(null)}>×</button>
               </span>
@@ -415,12 +417,9 @@ function MoveModal({ move, onClose, onOpen }) {
   const toast = useToast();
   useEffect(() => setNext(''), [move]);
   if (!move) return null;
-  const forward = () => {
-    const q = new URLSearchParams({ dir: 'out', w: String(move.weight), k: move.karat ? String(move.karat) : '', note: `من ${move.party_name} (${moveCode(move)})`, ...Object.fromEntries(STONES.filter(([k]) => Number(move[k]) > 0).map(([k]) => [k, String(move[k])])) });
-    onOpen(Number(next), `?${q}`);
-  };
+  const forward = () => onOpen(Number(next), `?${new URLSearchParams({ dir: 'out', ref: moveCode(move) })}`);
   return (
-    <Modal open onClose={onClose} title={`وزن رقم ${moveCode(move)}`}>
+    <Modal open onClose={onClose} title={`باركود ${moveCode(move)}`}>
       {move.voided_at && <div className="alert alert-danger mb-0">هذه الحركة ملغاة: {move.void_reason}</div>}
       <div className="gd-scan">
         <div className="gd-scan-w">{g(move.weight)}</div>
@@ -433,7 +432,13 @@ function MoveModal({ move, onClose, onOpen }) {
         <Btn kind="ghost" onClick={() => onOpen(move.party_id)}>فتح كشف {move.party_name}</Btn>
         <Btn kind="ghost" onClick={async () => { try { await printGoldLabels([move]); } catch (e) { toast(e.message, 'bad'); } }}>🖨 إعادة طباعة</Btn>
       </div>
-      {!move.voided_at && can('golddesk.out') && (
+      {!move.voided_at && move.dir === 'out' && can('golddesk.in') && (
+        <div className="gd-forward">
+          <b>القطعة الآن عند {move.party_name}</b>
+          <Btn kind="ok" onClick={() => onOpen(move.party_id, `?${new URLSearchParams({ dir: 'in', ref: moveCode(move) })}`)}>📥 استلامها من {move.party_name} ←</Btn>
+        </div>
+      )}
+      {!move.voided_at && move.dir === 'in' && can('golddesk.out') && (
         <div className="gd-forward">
           <b>تسليم هذا الوزن لعامل آخر</b>
           <SearchSelect value={next} onChange={setNext} placeholder="اختر العامل أو المكينة" options={(parties || []).filter((x) => x.id !== move.party_id).map((x) => [x.id, `${x.name}${x.kind === 'machine' ? ' (مكينة)' : ''}`])} />

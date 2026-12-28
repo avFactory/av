@@ -1331,9 +1331,10 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-form.in .gd-who b { color: #1d5a37; }
 .gd-who-en { font-size: 1.05rem; font-weight: 600; opacity: .7; }
 .gd-h-en { font-size: 1rem; font-weight: 600; opacity: .6; }
-.gd-scan { display: flex; flex-direction: column; gap: 4px; flex: 0 1 340px; min-width: 220px; }
-.gd-scan small { font-size: .78rem; font-weight: 600; opacity: .75; }
-.gd-scan input { font-size: 1.15rem; text-align: center; font-weight: 700; border: 2px dashed #2e7d4f; }
+.gd-scanf { display: flex; flex-direction: column; gap: 4px; flex: 0 1 340px; min-width: 220px; }
+.gd-scanf small { font-size: .78rem; font-weight: 600; opacity: .75; }
+.gd-scanf input { font-size: 1.15rem; text-align: center; font-weight: 700; border: 2px dashed #2e7d4f; }
+.gd-form.out .gd-scanf input { border-color: #c98a2b; }
 .gd-ref { font-size: .82rem; font-weight: 600; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; }
 .gd-ref .up { color: #1d6fb8; } .gd-ref .down { color: #b3261e; }
 .gd-ref .btn-x { border: 0; background: none; font-weight: 800; margin-inline-start: 6px; cursor: pointer; }
