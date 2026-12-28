@@ -46,9 +46,10 @@ const ICONS = ['round', 'oval', 'pear', 'heart', 'marquise', 'square', 'emerald'
 /** آخر عمليات صرف الألماس للعمال (لشاشة الصرف: مراجعة وتعديل) */
 r.get('/issues', requirePerm('stones.view'), async (req, res) => {
   res.json(await many(`select m.id, m.lot_id, m.carats::text, m.count, m.order_id, m.worker_id, m.note, m.created_at,
-      l.lot_no, l.size_label, s.name as shape_name, s.icon as shape_icon, o.order_no, w.full_name as worker_name, u.full_name as user_name
+      l.lot_no, l.size_label, s.name as shape_name, s.icon as shape_icon, o.order_no, coalesce(w.full_name, gp.name) as worker_name, u.full_name as user_name
     from stone_movements m join stone_lots l on l.id=m.lot_id left join stone_shapes s on s.id=l.shape_id
     left join orders o on o.id=m.order_id left join users w on w.id=m.worker_id left join users u on u.id=m.created_by
+    left join gd_parties gp on gp.id=m.gd_party_id
     where m.kind='issue' and not exists (select 1 from stone_movements r where r.reverses_id=m.id)
     order by m.id desc limit 40`));
 });
@@ -282,10 +283,10 @@ r.get('/:id', requirePerm('stones.view'), async (req, res) => {
   const lot = await one(`select l.*, l.min_carats::text, l.unit_price::text, s.name as shape_name, b.stock_carats::text, b.stock_count, b.with_workers_carats::text, b.used_carats::text
     from stone_lots l join stone_lot_balances b on b.lot_id=l.id join stone_shapes s on s.id=l.shape_id where l.id=$1`, [id]);
   if (!lot) throw notFound();
-  const movements = await many(`select m.*, m.carats::text, o.order_no, w.full_name as worker_name, s.name as stage_name, u.full_name as user_name,
+  const movements = await many(`select m.*, m.carats::text, o.order_no, coalesce(w.full_name, gp.name) as worker_name, s.name as stage_name, u.full_name as user_name,
       exists(select 1 from stone_movements r where r.reverses_id=m.id) as reversed
     from stone_movements m left join orders o on o.id=m.order_id left join users w on w.id=m.worker_id left join stages s on s.id=m.stage_id
-    left join users u on u.id=m.created_by where m.lot_id=$1 order by m.id desc`, [id]);
+    left join users u on u.id=m.created_by left join gd_parties gp on gp.id=m.gd_party_id where m.lot_id=$1 order by m.id desc`, [id]);
   const media = await many('select * from stone_media where lot_id=$1', [id]);
   res.json({ lot, movements, media });
 });

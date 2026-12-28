@@ -365,7 +365,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
             <div className="chips">{active.map((t) => <button key={t.id} type="button" className={`chip ${task === t.name ? 'on' : ''}`} onClick={() => setTask(task === t.name ? '' : t.name)}>{t.name}</button>)}</div>
           </Field>
         )}
-        <StonesBox value={st} onChange={setSt} />
+        <StonesBox value={st} onChange={setSt} dir={dir} />
         <Field label="عدد القطع"><Input inputMode="numeric" dir="ltr" value={pieces} onChange={(e) => setPieces(e.target.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, ''))} /></Field>
       </div>
       <div className="gd-form-f">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useFetch } from '../../ui.jsx';
 
 /** أرقام فقط (مع تحويل الأرقام العربية والفاصلة العربية) */
 const num = (v, int = false) => {
@@ -8,7 +9,7 @@ const num = (v, int = false) => {
 const n = (v) => Number(v) || 0;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
-/** أشكال الألماس ومقاساتها بنفس تسميات جدول مخزون الألماس */
+/** أسماء الأشكال القديمة (حركات قبل الربط بالمخزون) */
 const MM = (list) => list.map((x) => `${x} mm`);
 export const DIAMOND_SHAPES = [
   ['round', 'راوند', [...MM(['1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '1.7', '1.8', '1.9', '2', '2.8']), '0.1', '0.15', '0.25', '0.5', '1']],
@@ -21,7 +22,7 @@ export const DIAMOND_SHAPES = [
 const SHAPE = Object.fromEntries(DIAMOND_SHAPES.map(([k, l]) => [k, { l }]));
 export const shapeName = (k) => SHAPE[k]?.l || k;
 
-export const emptyStones = () => ({ zircon_g: '', stone_g: '', pearl: { cm: '', g1: '', n: '', g2: '' }, dia: [], diaTotal: '' });
+export const emptyStones = () => ({ zircon_g: '', stone_g: '', pearl: { cm: '', g1: '', n: '', g2: '' }, dia: [], diaTotal: '', diaBack: false });
 
 /** تعبئة الأحجار من حركة سابقة (عند مسح الباركود) */
 export function stonesFromMove(m) {
@@ -31,7 +32,7 @@ export function stonesFromMove(m) {
   const d = m.details || {};
   if (d.pearl) s.pearl = { cm: s2(d.pearl.cm), g1: s2(d.pearl.g1), n: s2(d.pearl.n), g2: s2(d.pearl.g2) };
   else if (m.pearl_g) s.pearl.g2 = s2(m.pearl_g);
-  if (Array.isArray(d.diamonds) && d.diamonds.length) s.dia = d.diamonds.map((x) => ({ shape: x.shape, size: x.size, n: s2(x.n), ct: s2(x.ct) }));
+  if (Array.isArray(d.diamonds) && d.diamonds.length) s.dia = d.diamonds.map((x) => ({ lot_id: x.lot_id || null, shape: x.shape, size: x.size, n: s2(x.n), ct: s2(x.ct) }));
   else s.diaTotal = s2(m.diamond_ct);
   return s;
 }
@@ -43,9 +44,10 @@ export const diamondCt = (v) => (v.dia.length ? r3(v.dia.reduce((a, x) => a + n(
 export function stonesPayload(v) {
   const p = v.pearl;
   const pearl = p.cm || p.g1 || p.n || p.g2 ? { cm: n(p.cm) || null, g1: n(p.g1) || null, n: n(p.n) || null, g2: n(p.g2) || null } : null;
-  const diamonds = v.dia.filter((x) => n(x.ct) > 0 || n(x.n) > 0).map((x) => ({ shape: x.shape, size: x.size, n: n(x.n) || null, ct: n(x.ct) || null }));
+  const diamonds = v.dia.filter((x) => n(x.ct) > 0 || n(x.n) > 0).map((x) => ({ lot_id: x.lot_id || null, shape: x.shape, size: x.size, n: n(x.n) || null, ct: n(x.ct) || null }));
   return {
     zircon_g: v.zircon_g, stone_g: v.stone_g, pearl_g: pearlG(v) || '', diamond_ct: diamondCt(v) || '',
+    diamond_return: !!v.diaBack,
     details: pearl || diamonds.length ? { ...(pearl ? { pearl } : {}), ...(diamonds.length ? { diamonds } : {}) } : null,
   };
 }
@@ -63,33 +65,38 @@ export function detailsText(d) {
   return out.join(' · ');
 }
 
-function Sizes({ shape, onPick, onClose }) {
+function Sizes({ shape, lots, onPick, onClose }) {
   const ref = useRef(null);
   useEffect(() => {
     const h = (e) => { if (ref.current && !ref.current.parentElement.contains(e.target)) onClose(); };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, [onClose]);
-  const [, l, sizes] = DIAMOND_SHAPES.find(([k]) => k === shape);
+  const list = lots.filter((l) => l.shape === shape);
   return (
     <div className="gd-sizes" ref={ref}>
-      <div className="gd-sizes-h">مقاسات {l}</div>
-      {sizes.map((s) => (
-        <button key={s} type="button" onClick={() => onPick(s)}><span>{l} <b dir="ltr">{s}</b></span></button>
+      <div className="gd-sizes-h">مقاسات {shape} — من مخزون الألماس</div>
+      {list.map((l) => (
+        <button key={l.id} type="button" className={l.stock > 0 ? '' : 'empty'} onClick={() => onPick(l)}>
+          <span>{shape} <b dir="ltr">{l.size_label}</b></span><small dir="ltr">{l.stock > 0 ? `${r3(l.stock)} ct` : 'نفد'}</small>
+        </button>
       ))}
     </div>
   );
 }
 
 /** خانات الزركون والحجر واللؤلؤ والألماس */
-export function StonesBox({ value: v, onChange }) {
+export function StonesBox({ value: v, onChange, dir }) {
+  const { data: lots } = useFetch('/gold-desk/diamond-lots');
+  const shapes = [...new Set((lots || []).map((l) => l.shape))];
+  const lotOf = (id) => (lots || []).find((l) => l.id === id);
   const [shape, setShape] = useState(null);
   const [adding, setAdding] = useState(true);
   useEffect(() => { if (!v.dia.length) setAdding(true); }, [v.dia.length]);
   const set = (patch) => onChange({ ...v, ...patch });
   const setP = (k, x) => set({ pearl: { ...v.pearl, [k]: num(x, k === 'n') } });
   const setD = (i, patch) => set({ dia: v.dia.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-  const pick = (size) => { set({ dia: [...v.dia, { shape, size, n: '', ct: '' }], diaTotal: '' }); setShape(null); setAdding(false); };
+  const pick = (l) => { set({ dia: [...v.dia, { lot_id: l.id, shape: l.shape, size: l.size_label, n: '', ct: '' }], diaTotal: '' }); setShape(null); setAdding(false); };
   const one = (k, label) => (
     <div className="gd-st">
       <label>{label}</label>
@@ -123,15 +130,21 @@ export function StonesBox({ value: v, onChange }) {
             <input className="form-control form-control-sm" dir="ltr" inputMode="decimal" value={x.ct} onChange={(e) => setD(i, { ct: num(e.target.value) })}
               placeholder="قيراط" />
             <button type="button" className="btn-x" title="حذف" onClick={() => set({ dia: v.dia.filter((_, j) => j !== i) })}>×</button>
+            {dir === 'out' && x.lot_id && lotOf(x.lot_id) && n(x.ct) > lotOf(x.lot_id).stock && <div className="gd-dia-warn">المتوفر في المخزون {r3(lotOf(x.lot_id).stock)} ct فقط</div>}
           </div>
         ))}
+        {dir === 'in' && v.dia.some((x) => x.lot_id) && (
+          <label className="gd-dia-back"><input type="checkbox" className="form-check-input" checked={!!v.diaBack} onChange={(e) => set({ diaBack: e.target.checked })} /> غير مركّب — يرجع للمخزن</label>
+        )}
         {v.dia.length > 1 && <div className="gd-dia-sum">المجموع: <b dir="ltr">{ct} ct</b></div>}
         {adding ? (
           <div className="gd-shapes">
-            {DIAMOND_SHAPES.map(([k, l]) => (
+            {!lots && <small className="text-body-secondary">…</small>}
+            {lots && !shapes.length && <small className="text-body-secondary">لا توجد أصناف في مخزون الألماس</small>}
+            {shapes.map((k) => (
               <span key={k} className="gd-shape-w">
-                <button type="button" className={`chip sm ${shape === k ? 'on' : ''}`} onClick={() => setShape(shape === k ? null : k)}>{l}</button>
-                {shape === k && <Sizes shape={k} onPick={pick} onClose={() => setShape(null)} />}
+                <button type="button" className={`chip sm ${shape === k ? 'on' : ''}`} onClick={() => setShape(shape === k ? null : k)}>{k}</button>
+                {shape === k && <Sizes shape={k} lots={lots} onPick={pick} onClose={() => setShape(null)} />}
               </span>
             ))}
           </div>

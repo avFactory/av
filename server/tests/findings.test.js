@@ -1441,7 +1441,28 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   // التفاصيل: لؤلؤ خيط + حبات، وأصناف ألماس؛ المجموع يُحسب منها
   const dt = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', details: { pearl: { cm: '40', g1: '12.5', n: '20', g2: '3.25' }, diamonds: [{ shape: 'round', size: '2.0', n: '10', ct: '0.3' }, { shape: 'heart', size: '5×5', n: '1', ct: '0.52' }] } })).data.move;
   assert.deepEqual([dt.pearl_g, dt.diamond_ct, dt.details.diamonds.length, dt.details.pearl.cm], [15.75, 0.82, 2, 40]);
-  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: { diamonds: [{ shape: 'star', size: '1', ct: '1' }] } })).status, 400);
+  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: { diamonds: [{ lot_id: 999999, shape: 'راوند', size: '1', ct: '1' }] } })).status, 400, 'صنف غير موجود في المخزون');
+  // الربط بمخزون الألماس: التسليم يصرف من المخزن، والاستلام يُسجَّل مُركّباً، والإلغاء يعكس، ولا صرف فوق المتوفر
+  {
+    await call('POST', '/stones/import/commit', { rows: [{ name: 'راوند 1.3 mm', carats: '10', count: 100 }] });
+    const lots = (await call('GET', '/gold-desk/diamond-lots')).data;
+    const dl = lots.find((l) => l.shape === 'راوند' && l.size_label === '1.3 mm');
+    assert.equal(dl.stock, 10);
+    const bal = async () => (await pool.query('select stock_carats::float s, with_workers_carats::float w, used_carats::float u from stone_lot_balances where lot_id=$1', [dl.id])).rows[0];
+    const line = (ct, nn) => ({ diamonds: [{ lot_id: dl.id, shape: 'راوند', size: '1.3 mm', n: nn, ct }] });
+    assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: line('11', 5) })).status, 400, 'فوق المتوفر');
+    const o = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: line('2.5', 25) })).data.move;
+    assert.deepEqual(await bal(), { s: 7.5, w: 2.5, u: 0 });
+    const iss = (await call('GET', '/stones/issues')).data.find((x) => x.lot_id === dl.id);
+    assert.equal(iss.worker_name, p.name, 'يظهر اسم العامل في مخزون الألماس');
+    const i1 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '1', ref_id: o.id, details: line('2', 20) })).data.move;
+    assert.deepEqual(await bal(), { s: 7.5, w: 0.5, u: 2 });
+    await call('POST', `/gold-desk/moves/${i1.id}/void`, { reason: 'تجربة' });
+    assert.deepEqual(await bal(), { s: 7.5, w: 2.5, u: 0 });
+    await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '1', ref_id: o.id, diamond_return: true, details: line('2.5', 25) });
+    assert.deepEqual(await bal(), { s: 10, w: 0, u: 0 });
+    await pool.query("update gd_moves set voided_at=now(), void_reason='تجربة' where party_id=$1 and voided_at is null and created_at > now() - interval '1 minute' and weight=1", [p.id]);
+  }
   await pool.query("update gd_moves set voided_at=now(), void_reason='تجربة' where id=$1", [dt.id]);
   await call('POST', `/gold-desk/moves/${sp.move.id}/void`, { reason: 'تجربة' });
   await pool.query("update gd_moves set voided_at=now(), void_reason='تجربة' where party_id=$1 and weight=2 and dir='in'", [p.id]);
@@ -1459,7 +1480,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;

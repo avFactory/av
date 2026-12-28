@@ -40,7 +40,6 @@ const dateArg = (v, name) => {
   return String(v);
 };
 
-const DIA_SHAPES = ['heart', 'round', 'pear', 'oval', 'marquise', 'square'];
 /** تنظيف تفاصيل الأحجار القادمة من الواجهة */
 function stoneDetails(d) {
   if (!d || typeof d !== 'object') return null;
@@ -53,12 +52,42 @@ function stoneDetails(d) {
   if (Array.isArray(d.diamonds)) {
     if (d.diamonds.length > 30) throw bad('أصناف الألماس كثيرة');
     const list = d.diamonds.map((x) => ({
-      shape: oneOf(x?.shape, DIA_SHAPES, 'شكل الألماس'), size: str(x?.size, 'مقاس الألماس', { max: 20 }),
+      lot_id: x?.lot_id ? int(x.lot_id, 'صنف الألماس') : null,
+      shape: str(x?.shape, 'شكل الألماس', { required: true, max: 40 }), size: str(x?.size, 'مقاس الألماس', { max: 30 }),
       n: x?.n ? int(x.n, 'عدد حبات الألماس', { min: 0 }) : null, ct: pos(x?.ct, 'قيراط الألماس'),
     })).filter((x) => x.n || x.ct);
     if (list.length) out.diamonds = list;
   }
   return Object.keys(out).length ? out : null;
+}
+
+/** أثر ألماس الحركة على مخزون الألماس:
+ *  تسليم بدون باركود = صرف من المخزن للعامل، استلام = مُركّب في القطعة (used) أو إرجاع للمخزن، بحدود ما صُرف لهذا العامل */
+async function diamondStock(db, req, mv, details, { fromStock, back }) {
+  const lines = (details?.diamonds || []).filter((x) => x.lot_id && (x.ct || x.n));
+  if (!lines.length || !['out', 'in'].includes(mv.dir)) return;
+  const tag = `${mv.dir === 'out' ? 'تسليم ذهب إلى' : 'استلام ذهب من'} ${mv.party_name} (${String(mv.lot || mv.no).padStart(6, '0')})`;
+  for (const x of lines) {
+    await db.query('select pg_advisory_xact_lock(hashtext($1))', [`stone:${x.lot_id}`]);
+    const lot = (await db.query(`select l.size_label, s.name shape, b.stock_carats::float stock, b.stock_count::int scount from stone_lots l join stone_shapes s on s.id=l.shape_id
+      join stone_lot_balances b on b.lot_id=l.id where l.id=$1`, [x.lot_id])).rows[0];
+    if (!lot) throw bad('صنف الألماس غير موجود في المخزون');
+    const ct = Number(x.ct || 0), n = Number(x.n || 0);
+    if (mv.dir === 'out') {
+      if (!fromStock) continue;
+      if (ct > lot.stock + 1e-9) throw bad(`مخزون الألماس لا يكفي: ${lot.shape} ${lot.size_label || ''} المتوفر ${lot.stock} قيراط`);
+      await db.query(`insert into stone_movements(lot_id, kind, carats, count, gd_party_id, gd_move_id, note, created_by) values ($1,'issue',$2,$3,$4,$5,$6,$7)`,
+        [x.lot_id, ct.toFixed(4), Math.min(n, Math.max(lot.scount, 0)) || 0, mv.party_id, mv.id, tag, req.user.id]);
+    } else {
+      // ما لدى هذا العامل من هذا الصنف (من صرف الشاشة)
+      const h = (await db.query(`select coalesce(sum(case kind when 'issue' then carats else -carats end),0)::float c, coalesce(sum(case kind when 'issue' then count else -count end),0)::int n
+        from stone_movements m where lot_id=$1 and gd_party_id=$2 and kind in ('issue','return','used','lost') and not exists (select 1 from stone_movements r where r.reverses_id=m.id)`, [x.lot_id, mv.party_id])).rows[0];
+      const c = Math.min(ct, h.c), cn = Math.max(Math.min(n, h.n), 0);
+      if (c <= 0 && cn <= 0) continue;
+      await db.query(`insert into stone_movements(lot_id, kind, carats, count, gd_party_id, gd_move_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [x.lot_id, back ? 'return' : 'used', Math.max(c, 0).toFixed(4), cn, mv.party_id, mv.id, `${tag}${back ? ' — إرجاع للمخزن' : ' — مُركّب في القطعة'}`, req.user.id]);
+    }
+  }
 }
 
 async function gramPrice(db) {
@@ -101,6 +130,13 @@ r.get('/tasks', USE, async (_req, res) => {
 r.get('/parties', USE, async (req, res) => {
   const all = req.query.all === '1';
   res.json(await many(`${PARTIES_SQL} ${all ? '' : 'where p.active'} order by p.kind desc, p.active desc, p.name`));
+});
+
+/** أصناف مخزون الألماس لخانة الألماس في النموذج (مع المتوفر) */
+r.get('/diamond-lots', USE, async (_req, res) => {
+  res.json(await many(`select l.id, l.size_label, l.stone_type, s.name as shape, s.sort_order, b.stock_carats::float as stock, b.stock_count::int as stock_count
+    from stone_lots l join stone_shapes s on s.id=l.shape_id join stone_lot_balances b on b.lot_id=l.id
+    where l.active order by s.sort_order nulls last, s.name, (l.size_unit = 'mm') desc, l.size_value nulls last, l.size_label`));
 });
 
 r.get('/summary', USE, async (_req, res) => {
@@ -266,6 +302,7 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
       lot = r0.lot;
     } else lot = Number((await db.query("select nextval('gd_lot_no') n")).rows[0].n);
     const mv = await insertMove(db, partyId, dir, { task: str(b.task, 'المهنة', { max: 60 }), note, ref: refId, lot });
+    await diamondStock(db, req, mv, details, { fromStock: dir === 'out' && !refId, back: b.diamond_return === true || b.diamond_return === 'true' });
     // «استلم وحوّل»: نفس الوزن ونفس الباركود يُسلَّم مباشرة لعامل/مكينة أخرى
     const tr = transferTo ? await insertMove(db, transferTo, 'out', { task: null, note: `محوّل من ${mv.party_name}`, ref: mv.id, lot }) : null;
     return { move: mv, transfer: tr };
@@ -285,6 +322,11 @@ r.post('/moves/:id/void', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.v
     const own = m.created_by === req.user.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000;
     if (!own && !has(req, 'golddesk.void')) throw forbidden('إلغاء الحركة متاح لصاحبها خلال 15 دقيقة، أو للإدارة');
     await db.query('update gd_moves set voided_at=now(), voided_by=$2, void_reason=$3 where id=$1', [id, req.user.id, reason]);
+    // عكس أثرها على مخزون الألماس
+    for (const sm of (await db.query("select * from stone_movements m where gd_move_id=$1 and kind <> 'reversal' and not exists (select 1 from stone_movements r where r.reverses_id=m.id)", [id])).rows) {
+      await db.query(`insert into stone_movements(lot_id, kind, carats, count, reverses_id, gd_party_id, gd_move_id, note, created_by) values ($1,'reversal',$2,$3,$4,$5,$6,$7,$8)`,
+        [sm.lot_id, sm.carats, sm.count, sm.id, sm.gd_party_id, id, `إلغاء حركة الذهب: ${reason}`, req.user.id]);
+    }
     await audit(db, req, 'golddesk.void', 'gd_move', id, { no: m.no, weight: m.weight, dir: m.dir, reason });
     return m.party_id;
   });
