@@ -152,7 +152,9 @@ function PartyView({ id, onPrintCfg }) {
   const saved = async ({ move }) => {
     setLast(move);
     reload();
-    if (move.dir === 'in' && loadLabelCfg().auto !== false) print(move);
+    // الطباعة التلقائية: إعداد مستقل للاستلام (auto) وللتسليم (autoOut)
+    const c = loadLabelCfg();
+    if ((move.dir === 'in' ? c.auto : c.autoOut) !== false) print(move);
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
   const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (manage || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
@@ -185,7 +187,7 @@ function PartyView({ id, onPrintCfg }) {
       {p.active && (
         <div className="gd-actions no-print">
           <button type="button" className={`gd-big out ${dir === 'out' ? 'on' : ''}`} onClick={() => setDir(dir === 'out' ? null : 'out')}>
-            <span>📤</span><b>تسليم ذهب للعامل</b><small>يُسجَّل «عليه»</small>
+            <span>📤</span><b>تسليم ذهب للعامل</b><small>يُسجَّل «عليه» ويُطبع الباركود</small>
           </button>
           <button type="button" className={`gd-big in ${dir === 'in' ? 'on' : ''}`} onClick={() => setDir(dir === 'in' ? null : 'in')}>
             <span>📥</span><b>استلام ذهب من العامل</b><small>يُسجَّل «له» ويُطبع الباركود</small>
@@ -264,7 +266,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [pieces, setPieces] = useState('');
   const [note, setNote] = useState(prefill.note || '');
   const [st, setSt] = useState(() => Object.fromEntries(STONES.map(([k]) => [k, prefill[k] || ''])));
-  const [auto, setAuto] = useState(() => loadLabelCfg().auto !== false);
+  const autoKey = dir === 'in' ? 'auto' : 'autoOut';
+  const [auto, setAuto] = useState(() => loadLabelCfg()[autoKey] !== false);
   const [run, busy] = useAction();
   const ref = useRef(null);
   useEffect(() => { ref.current?.focus(); }, []);
@@ -274,7 +277,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
     if (!(Number(weight) > 0)) { ref.current?.focus(); return; }
     run(async () => {
       setPref('gd_karat', karat);
-      saveLabelCfg({ ...loadLabelCfg(), auto });
+      saveLabelCfg({ ...loadLabelCfg(), [autoKey]: auto });
       const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces, note, ...st });
       setWeight(''); setPieces(''); setNote(''); setSt(Object.fromEntries(STONES.map(([k]) => [k, ''])));
       ref.current?.focus();
@@ -309,7 +312,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       </div>
       <div className="gd-form-f">
         <div className="small text-body-secondary">الرصيد بعد الحفظ: <b>{g(after)}</b></div>
-        {dir === 'in' && <label className="form-check m-0"><input type="checkbox" className="form-check-input" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> <span className="form-check-label">طباعة الباركود تلقائياً</span></label>}
+        {<label className="form-check m-0"><input type="checkbox" className="form-check-input" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> <span className="form-check-label">طباعة الباركود تلقائياً</span></label>}
         <div className="hrow gap">
           <Btn kind="ghost" type="button" onClick={onCancel}>إغلاق</Btn>
           <Btn type="submit" size="lg" loading={busy} kind={dir === 'out' ? 'primary' : 'ok'}>{dir === 'out' ? 'حفظ التسليم' : 'حفظ الاستلام'}</Btn>
@@ -643,6 +646,7 @@ function PrintCfgModal({ open, onClose }) {
       )}
       {zErr && <div className="alert alert-warning small mb-0">{zErr}</div>}
       <label className="form-check"><input type="checkbox" className="form-check-input" checked={cfg.auto !== false} onChange={(e) => setCfg({ ...cfg, auto: e.target.checked })} /> <span className="form-check-label">طباعة الباركود تلقائياً بعد كل استلام</span></label>
+      <label className="form-check"><input type="checkbox" className="form-check-input" checked={cfg.autoOut !== false} onChange={(e) => setCfg({ ...cfg, autoOut: e.target.checked })} /> <span className="form-check-label">طباعة الباركود تلقائياً بعد كل تسليم</span></label>
       {preview && <div className="text-center"><img src={preview} alt="معاينة الملصق" className="gd-preview" style={{ aspectRatio: `${cfg.w} / ${cfg.h}` }} /></div>}
       <div className="hrow gap justify-content-end">
         <Btn kind="ghost" onClick={async () => { try { await printGoldLabels([sample], cfg); } catch (e) { toast(e.message, 'bad'); } }}>طباعة تجربة</Btn>
