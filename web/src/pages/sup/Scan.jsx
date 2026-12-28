@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useScanner } from '../../useScanner.js';
 import { api, fileUrl } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
@@ -12,7 +12,11 @@ export default function Scan() {
   const { can } = useAuth();
   const toast = useToast();
   const [o, setO] = useState(null);
-  const scan = async (code) => { try { setO(await api.get(`/sup/lookup?code=${encodeURIComponent(code)}`)); } catch (e) { setO(null); toast(e.message, 'bad'); } };
+  const nav = useNavigate();
+  const scan = async (code) => {
+    // باركود وزن من «تسليم واستلام الذهب» (G + الرقم)
+    if (/^G-?\d{3,9}$/i.test(String(code).trim()) && can('golddesk.use', 'golddesk.manage')) { nav(`/gold?code=${encodeURIComponent(String(code).trim())}`); return; }
+    try { setO(await api.get(`/sup/lookup?code=${encodeURIComponent(code)}`)); } catch (e) { setO(null); toast(e.message, 'bad'); } };
   const [sp] = useSearchParams();
   useEffect(() => { if (sp.get('code')) scan(sp.get('code')); }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
   useScanner(scan);

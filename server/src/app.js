@@ -24,6 +24,7 @@ import miscRoutes from './routes/misc.js';
 import publicRoutes from './routes/public.js';
 import castingRoutes from './routes/casting.js';
 import findingsRoutes from './routes/findings.js';
+import goldDeskRoutes from './routes/goldDesk.js';
 import { staff as statementStaff, store as statementStore } from './routes/statements.js';
 import storeReportRoutes from './routes/storeReports.js';
 
@@ -101,6 +102,7 @@ export function createApp() {
   app.use('/api/public', publicRoutes);
   app.use('/api/casting', castingRoutes);
   app.use('/api/findings', findingsRoutes);
+  app.use('/api/gold-desk', goldDeskRoutes);
   app.use('/api', miscRoutes);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'المسار غير موجود')));
 

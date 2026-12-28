@@ -58,6 +58,7 @@ const Invoices = L(() => import('./pages/admin/Invoices.jsx'));
 const InvoiceView = L(() => import('./pages/admin/InvoiceView.jsx'));
 const Payments = L(() => import('./pages/admin/Payments.jsx'));
 const Expenses = L(() => import('./pages/admin/Expenses.jsx'));
+const GoldDesk = L(() => import('./pages/gold/GoldDesk.jsx'));
 const Reports = L(() => import('./pages/admin/Reports.jsx'));
 const Audit = L(() => import('./pages/admin/Audit.jsx'));
 const Settings = L(() => import('./pages/admin/Settings.jsx'));
@@ -159,6 +160,8 @@ export default function App() {
           <Route path="/admin/invoices/:id" element={S(<InvoiceView />, ['finance.view'])} />
           <Route path="/admin/payments" element={S(<Payments />, ['finance.view'])} />
           <Route path="/admin/expenses" element={S(<Expenses />, ['finance.view'])} />
+          <Route path="/gold" element={S(<GoldDesk />, ['golddesk.use', 'golddesk.manage'])} />
+          <Route path="/gold/:id" element={S(<GoldDesk />, ['golddesk.use', 'golddesk.manage'])} />
           <Route path="/admin/reports" element={S(<Reports />, ['reports.view', 'loss.review'])} />
           <Route path="/admin/audit" element={S(<Audit />, ['audit.view'])} />
           <Route path="/admin/settings" element={S(<Settings />, ['settings.manage'])} />

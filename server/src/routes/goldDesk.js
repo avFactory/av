@@ -1,0 +1,360 @@
+// تسليم واستلام الذهب — دفتر مبسط مثل ملف الإكسل:
+// لكل عامل/مكينة: «عليه» (ذهب سُلِّم له) و«له» (ذهب استُلم منه) والرصيد = عليه − له.
+// العجز الطبيعي = الوزن المستلم × نسبة المهنة، ويُحسم عند الجرد مع العجز غير الطبيعي.
+import { Router } from 'express';
+import multer from 'multer';
+import ExcelJS from 'exceljs';
+import { Readable } from 'node:stream';
+import { pool, tx, many, one } from '../db.js';
+import { requirePerm, has } from '../lib/auth.js';
+import { bad, conflict, forbidden, notFound, int, str, oneOf, money, weight as W } from '../lib/http.js';
+import { audit } from '../lib/audit.js';
+import { sendXlsx } from '../lib/xlsx.js';
+
+const r = Router();
+const USE = requirePerm('golddesk.use', 'golddesk.manage');
+const MANAGE = requirePerm('golddesk.manage');
+
+/** أثر الحركة على رصيد العامل */
+const DELTA = `(case m.dir when 'out' then m.weight when 'in' then -m.weight else m.weight end)`;
+const TODAY = `(now() at time zone 'Asia/Riyadh')::date`;
+const LOCAL = (col) => `(${col} at time zone 'Asia/Riyadh')`;
+const KARATS = [18, 21, 22, 24];
+const DEFAULT_PRICE = 390;
+
+const optW = (v, name) => (v === undefined || v === null || v === '' ? null : W(v, name, { allowZero: true }));
+const optKarat = (v) => (v === undefined || v === null || v === '' ? null : oneOf(Number(v), KARATS, 'العيار'));
+const optPct = (v, name) => {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(String(v).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.'));
+  if (!Number.isFinite(n) || n < 0 || n >= 100) throw bad(`${name} غير صالحة`);
+  return n;
+};
+const dateArg = (v, name) => {
+  if (!v) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw bad(`${name} غير صالح`);
+  return String(v);
+};
+
+async function gramPrice(db) {
+  const v = (await db.query("select value from settings where key='gd_gram_price'")).rows[0]?.value;
+  return Number(v) > 0 ? Number(v) : DEFAULT_PRICE;
+}
+
+/** قائمة العمال والمكائن مع الرصيد والعجز الطبيعي منذ آخر جرد */
+const PARTIES_SQL = `
+  select p.id, p.name, p.kind, p.code, p.task_id, p.loss_pct::float, p.note, p.active, p.user_id,
+    t.name as task_name, t.loss_pct::float as task_loss,
+    coalesce(b.balance, 0)::float as balance, coalesce(b.normal, 0)::float as normal, b.last_at, coalesce(b.today, 0)::int as today,
+    lc.created_at as last_close_at
+  from gd_parties p
+  left join gd_tasks t on t.id = p.task_id
+  left join lateral (select c.created_at from gd_closings c where c.party_id = p.id order by c.id desc limit 1) lc on true
+  left join lateral (
+    select sum(${DELTA}) as balance,
+      sum(case when m.dir = 'in' and m.created_at > coalesce(lc.created_at, '-infinity') then m.weight * m.loss_pct / 100 else 0 end) as normal,
+      max(m.created_at) filter (where m.dir in ('out', 'in')) as last_at,
+      count(*) filter (where m.dir in ('out', 'in') and ${LOCAL('m.created_at')}::date = ${TODAY}) as today
+    from gd_moves m where m.party_id = p.id and m.voided_at is null) b on true`;
+
+async function partyRow(db, id) {
+  const p = (await db.query(`${PARTIES_SQL} where p.id = $1`, [id])).rows[0];
+  if (!p) throw notFound('العامل غير موجود');
+  return p;
+}
+
+const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id,
+  m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by`;
+const MOVE_FROM = `from gd_moves m left join users u on u.id = m.created_by left join users vu on vu.id = m.voided_by`;
+
+// ------------------------------------------------------------------ القوائم
+r.get('/tasks', USE, async (_req, res) => {
+  res.json(await many('select id, name, loss_pct::float, sort, active from gd_tasks order by active desc, sort, id'));
+});
+
+r.get('/parties', USE, async (req, res) => {
+  const all = req.query.all === '1';
+  res.json(await many(`${PARTIES_SQL} ${all ? '' : 'where p.active'} order by p.kind desc, p.active desc, p.name`));
+});
+
+r.get('/summary', USE, async (_req, res) => {
+  const s = await one(`select
+      coalesce(sum(${DELTA}) filter (where p.kind = 'worker'), 0)::float as workers,
+      coalesce(sum(${DELTA}) filter (where p.kind = 'machine'), 0)::float as machines,
+      coalesce(sum(m.weight) filter (where m.dir = 'out' and ${LOCAL('m.created_at')}::date = ${TODAY}), 0)::float as today_out,
+      coalesce(sum(m.weight) filter (where m.dir = 'in' and ${LOCAL('m.created_at')}::date = ${TODAY}), 0)::float as today_in,
+      count(*) filter (where m.dir in ('out', 'in') and ${LOCAL('m.created_at')}::date = ${TODAY})::int as today_count
+    from gd_moves m join gd_parties p on p.id = m.party_id where m.voided_at is null`);
+  res.json({ ...s, total: s.workers + s.machines, price: await gramPrice(pool) });
+});
+
+// ------------------------------------------------------------------ العمال والمكائن
+function partyVals(b) {
+  return [
+    str(b.name, 'الاسم', { required: true, max: 120 }), oneOf(b.kind || 'worker', ['worker', 'machine'], 'النوع'),
+    str(b.code, 'رقم العامل', { max: 40 }), b.task_id ? int(b.task_id, 'المهنة') : null, optPct(b.loss_pct, 'نسبة العجز'), str(b.note, 'ملاحظة', { max: 500 }),
+  ];
+}
+const dupName = (e) => { if (e.code === '23505') throw conflict('يوجد عامل/مكينة بنفس الاسم'); throw e; };
+
+r.post('/parties', MANAGE, async (req, res) => {
+  const p = await one('insert into gd_parties(name, kind, code, task_id, loss_pct, note) values ($1,$2,$3,$4,$5,$6) returning id', partyVals(req.body)).catch(dupName);
+  await audit(pool, req, 'golddesk.party_add', 'gd_party', p.id, { name: req.body.name });
+  res.json(await partyRow(pool, p.id));
+});
+
+r.put('/parties/:id', MANAGE, async (req, res) => {
+  const id = int(req.params.id);
+  const v = partyVals(req.body);
+  const active = req.body.active === undefined ? true : req.body.active === true || req.body.active === 'true';
+  const done = await pool.query('update gd_parties set name=$2, kind=$3, code=$4, task_id=$5, loss_pct=$6, note=$7, active=$8 where id=$1', [id, ...v, active]).catch(dupName);
+  if (!done.rowCount) throw notFound('العامل غير موجود');
+  await audit(pool, req, 'golddesk.party_edit', 'gd_party', id, { name: v[0], active });
+  res.json(await partyRow(pool, id));
+});
+
+// ------------------------------------------------------------------ المهن ونسب العجز
+r.put('/tasks', MANAGE, async (req, res) => {
+  const list = Array.isArray(req.body.tasks) ? req.body.tasks : [];
+  await tx(async (db) => {
+    for (const [i, t] of list.entries()) {
+      const name = str(t.name, 'اسم المهنة', { required: true, max: 60 });
+      const pct = optPct(t.loss_pct, `نسبة عجز ${name}`) ?? 0;
+      const active = t.active !== false;
+      if (t.id) await db.query('update gd_tasks set name=$2, loss_pct=$3, sort=$4, active=$5 where id=$1', [int(t.id), name, pct, i + 1, active]).catch(dupName);
+      else await db.query('insert into gd_tasks(name, loss_pct, sort, active) values ($1,$2,$3,$4)', [name, pct, i + 1, active]).catch(dupName);
+    }
+    if (req.body.price !== undefined && req.body.price !== '') {
+      await db.query(`insert into settings(key, value, updated_by) values ('gd_gram_price', to_jsonb($1::numeric), $2)
+        on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [money(req.body.price, 'سعر الجرام'), req.user.id]);
+    }
+    await audit(db, req, 'golddesk.tasks', 'gd_tasks', null, { count: list.length });
+  });
+  res.json({ ok: true });
+});
+
+// ------------------------------------------------------------------ الحركات
+/** تسليم للعامل (out = عليه) أو استلام منه (in = له) */
+r.post('/moves', USE, async (req, res) => {
+  const b = req.body;
+  const partyId = int(b.party_id, 'العامل');
+  const dir = oneOf(b.dir, ['out', 'in'], 'نوع الحركة');
+  const weight = W(b.weight, 'الوزن');
+  const karat = optKarat(b.karat);
+  const pieces = b.pieces === undefined || b.pieces === null || b.pieces === '' ? null : int(b.pieces, 'عدد القطع', { min: 0 });
+  const note = str(b.note, 'ملاحظة', { max: 500 });
+  const move = await tx(async (db) => {
+    const p = (await db.query('select p.*, t.name tname, t.loss_pct tloss from gd_parties p left join gd_tasks t on t.id=p.task_id where p.id=$1 for update of p', [partyId])).rows[0];
+    if (!p) throw notFound('العامل غير موجود');
+    if (!p.active) throw conflict('هذا العامل موقوف');
+    let task = str(b.task, 'المهنة', { max: 60 }) || p.tname || null;
+    let pct = 0;
+    if (task) {
+      const t = (await db.query('select name, loss_pct from gd_tasks where name=$1', [task])).rows[0];
+      if (!t) throw bad('المهنة غير معروفة');
+      task = t.name; pct = Number(t.loss_pct);
+    }
+    // نسبة خاصة بالعامل/المكينة تتقدم على نسبة المهنة
+    if (p.loss_pct !== null) pct = Number(p.loss_pct);
+    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [partyId, dir, weight, karat, task, dir === 'in' ? pct : 0, pieces, note, req.user.id])).rows[0];
+    await audit(db, req, dir === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
+    return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
+  });
+  res.json({ move, party: await partyRow(pool, partyId) });
+});
+
+/** إلغاء حركة خاطئة (لا حذف): صاحب الحركة خلال 15 دقيقة، أو من لديه صلاحية الإدارة */
+r.post('/moves/:id/void', USE, async (req, res) => {
+  const id = int(req.params.id);
+  const reason = str(req.body.reason, 'سبب الإلغاء', { required: true, max: 300 });
+  const out = await tx(async (db) => {
+    const m = (await db.query('select * from gd_moves where id=$1 for update', [id])).rows[0];
+    if (!m) throw notFound('الحركة غير موجودة');
+    if (m.voided_at) throw conflict('الحركة ملغاة مسبقاً');
+    if (m.closing_id) throw conflict('لا يمكن إلغاء تسوية جرد');
+    const own = m.created_by === req.user.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000;
+    if (!own && !has(req, 'golddesk.manage')) throw forbidden('إلغاء الحركة متاح لصاحبها خلال 15 دقيقة، أو للإدارة');
+    await db.query('update gd_moves set voided_at=now(), voided_by=$2, void_reason=$3 where id=$1', [id, req.user.id, reason]);
+    await audit(db, req, 'golddesk.void', 'gd_move', id, { no: m.no, weight: m.weight, dir: m.dir, reason });
+    return m.party_id;
+  });
+  res.json({ ok: true, party: await partyRow(pool, out) });
+});
+
+/** البحث برقم الحركة أو بمسح الباركود (G10327) */
+r.get('/moves/lookup', USE, async (req, res) => {
+  const code = String(req.query.code || '').trim().toUpperCase().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const mm = code.match(/^G?-?(\d{3,9})$/);
+  if (!mm) throw bad('رمز غير صالح');
+  const m = await one(`select ${MOVE_COLS}, p.name as party_name, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.no=$1`, [Number(mm[1])]);
+  if (!m) throw notFound(`لا توجد حركة برقم ${mm[1]}`);
+  res.json(m);
+});
+
+/** حركات يوم واحد لكل العمال */
+r.get('/moves', USE, async (req, res) => {
+  const day = dateArg(req.query.day, 'التاريخ');
+  res.json(await many(`select ${MOVE_COLS}, p.name as party_name, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id
+    where ${LOCAL('m.created_at')}::date = coalesce($1::date, ${TODAY}) order by m.id desc`, [day]));
+});
+
+/** كشف حساب عامل: الرصيد السابق + الحركات بالرصيد الجاري + الإجماليات + الجرد */
+async function statement(db, id, from, to) {
+  const party = await partyRow(db, id);
+  const opening = Number((await db.query(`select coalesce(sum(${DELTA}), 0) v from gd_moves m where m.party_id=$1 and m.voided_at is null
+    and ($2::date is not null and ${LOCAL('m.created_at')}::date < $2::date)`, [id, from])).rows[0].v);
+  const moves = (await db.query(`select ${MOVE_COLS} ${MOVE_FROM} where m.party_id=$1
+    and ($2::date is null or ${LOCAL('m.created_at')}::date >= $2::date) and ($3::date is null or ${LOCAL('m.created_at')}::date <= $3::date)
+    order by m.created_at, m.id`, [id, from, to])).rows;
+  let bal = opening;
+  const tot = { out: 0, in: 0, normal: 0, adjust: 0 };
+  for (const m of moves) {
+    if (m.voided_at) { m.balance = null; continue; }
+    const d = m.dir === 'out' ? m.weight : m.dir === 'in' ? -m.weight : m.weight;
+    bal = Math.round((bal + d) * 1000) / 1000;
+    m.balance = bal;
+    if (m.dir === 'out') tot.out += m.weight;
+    else if (m.dir === 'in') { tot.in += m.weight; tot.normal += (m.weight * m.loss_pct) / 100; } else tot.adjust += m.weight;
+  }
+  for (const k of Object.keys(tot)) tot[k] = Math.round(tot[k] * 1000) / 1000;
+  const closings = (await db.query(`select c.*, c.balance::float, c.counted::float, c.shortage::float, c.normal::float, c.abnormal::float, c.price::float, c.amount::float,
+      u.full_name as by_name from gd_closings c left join users u on u.id=c.created_by where c.party_id=$1 order by c.id desc limit 24`, [id])).rows;
+  return { party, opening, closing: bal, moves, totals: tot, closings };
+}
+
+r.get('/parties/:id/statement', USE, async (req, res) => {
+  res.json(await statement(pool, int(req.params.id), dateArg(req.query.from, 'من'), dateArg(req.query.to, 'إلى')));
+});
+
+const DIRS = { out: 'تسليم (عليه)', in: 'استلام (له)', opening: 'رصيد افتتاحي', adjust: 'تسوية جرد' };
+r.get('/parties/:id/statement.xlsx', USE, async (req, res) => {
+  const from = dateArg(req.query.from, 'من'), to = dateArg(req.query.to, 'إلى');
+  const s = await statement(pool, int(req.params.id), from, to);
+  const fmt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', hour12: false }).replace(',', '');
+  const rows = s.moves.map((m) => ({ ...m, at: fmt(m.created_at), kind: DIRS[m.dir], o: m.dir === 'out' ? m.weight : m.dir !== 'in' && m.weight > 0 ? m.weight : '',
+    i: m.dir === 'in' ? m.weight : m.dir !== 'out' && m.weight < 0 ? -m.weight : '', st: m.voided_at ? `ملغاة: ${m.void_reason || ''}` : '' }));
+  await sendXlsx(res, `كشف ${s.party.name}`, [['الرقم', 'no'], ['التاريخ', 'at'], ['الحركة', 'kind'], ['عليه (تسليم)', 'o'], ['له (استلام)', 'i'], ['الرصيد', 'balance'],
+    ['العيار', 'karat'], ['المهنة', 'task'], ['عدد القطع', 'pieces'], ['ملاحظة', 'note'], ['بواسطة', 'by_name'], ['الحالة', 'st']], rows, `gold-statement-${s.party.id}.xlsx`, {
+    downloadName: `كشف-${s.party.name}.xlsx`,
+    info: [['العامل', s.party.name], ['الفترة', `${from || 'البداية'} — ${to || 'اليوم'}`], ['الرصيد السابق', s.opening], ['إجمالي عليه', s.totals.out], ['إجمالي له', s.totals.in],
+      ['الرصيد الحالي', s.closing], ['العجز الطبيعي للفترة', s.totals.normal]],
+  });
+});
+
+// ------------------------------------------------------------------ الجرد
+r.post('/parties/:id/close', MANAGE, async (req, res) => {
+  const id = int(req.params.id);
+  const counted = W(req.body.counted, 'الذهب الموجود عند العامل', { allowZero: true });
+  const note = str(req.body.note, 'ملاحظة', { max: 500 });
+  const out = await tx(async (db) => {
+    await db.query('select 1 from gd_parties where id=$1 for update', [id]);
+    const p = await partyRow(db, id);
+    const price = req.body.price !== undefined && req.body.price !== '' ? Number(money(req.body.price, 'سعر الجرام')) : await gramPrice(db);
+    const balance = Math.round(p.balance * 1000) / 1000;
+    const normal = Math.round(p.normal * 1000) / 1000;
+    const shortage = Math.round((balance - Number(counted)) * 1000) / 1000;
+    const abnormal = Math.round((shortage - normal) * 1000) / 1000;
+    const amount = abnormal > 0 ? Math.round(abnormal * price * 100) / 100 : 0;
+    const c = (await db.query(`insert into gd_closings(party_id, since, balance, counted, shortage, normal, abnormal, price, amount, note, created_by)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`, [id, p.last_close_at, balance, counted, shortage, normal, abnormal, price, amount, note, req.user.id])).rows[0];
+    // الرصيد يصبح الموجود فعلياً: تسوية بالفارق
+    if (shortage !== 0) {
+      await db.query(`insert into gd_moves(party_id, dir, weight, note, closing_id, created_by) values ($1,'adjust',$2,$3,$4,$5)`,
+        [id, -shortage, `تسوية جرد: ${shortage > 0 ? 'عجز' : 'زيادة'} ${Math.abs(shortage).toFixed(3)} جم`, c.id, req.user.id]);
+    }
+    await audit(db, req, 'golddesk.close', 'gd_party', id, { balance, counted, shortage, normal, abnormal, amount });
+    return { id: c.id, balance, counted: Number(counted), shortage, normal, abnormal, price, amount };
+  });
+  res.json({ closing: out, party: await partyRow(pool, id) });
+});
+
+/** تقرير الجرد لكل العمال (مثل ورقة «جرد العمال») */
+r.get('/closings', USE, async (req, res) => {
+  const month = req.query.month && /^\d{4}-\d{2}$/.test(req.query.month) ? `${req.query.month}-01` : null;
+  res.json(await many(`select c.id, c.party_id, p.name as party_name, p.kind, c.created_at, c.balance::float, c.counted::float, c.shortage::float, c.normal::float,
+      c.abnormal::float, c.price::float, c.amount::float, c.note, u.full_name as by_name
+    from gd_closings c join gd_parties p on p.id=c.party_id left join users u on u.id=c.created_by
+    where ($1::date is null or date_trunc('month', ${LOCAL('c.created_at')})::date = $1::date) order by c.id desc limit 500`, [month]));
+});
+
+// ------------------------------------------------------------------ استيراد الأرصدة من ملف الإكسل الحالي
+const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, f, cb) => (/\.xlsx$/i.test(f.originalname) ? cb(null, true) : cb(bad('ارفع ملف Excel بصيغة xlsx'))) });
+
+const cellVal = (v) => { if (v && typeof v === 'object' && !(v instanceof Date)) v = v.result ?? v.text ?? (v.richText ? v.richText.map((t) => t.text).join('') : null); return v; };
+const num = (v) => { v = cellVal(v); if (typeof v === 'number') return v; const s = String(v ?? '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.'); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+const txt = (v) => { v = cellVal(v); return v == null ? '' : String(v).trim(); };
+
+/** يقرأ كل ورقة فيها عمود «عليه/عليها» و«له/لها»: الرصيد = مجموع عليه − مجموع له (قراءة متدفقة سريعة للملفات الكبيرة) */
+export async function parseLedgerWorkbook(buffer, taskNames) {
+  const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from(buffer), { sharedStrings: 'cache', worksheets: 'emit', hyperlinks: 'ignore', styles: 'ignore', entries: 'emit' });
+  const out = [];
+  for await (const ws of reader) {
+    let head = null, machine = false, hasTask = false, i2 = null, j2 = '', a1 = '';
+    let sumOut = 0, sumIn = 0, rows = 0, skip = false;
+    const tasks = new Map();
+    for await (const row of ws) {
+      if (skip) continue;
+      const n = row.number;
+      if (n === 1) {
+        const b1 = txt(row.getCell(2).value), c1 = txt(row.getCell(3).value);
+        if (!/^علي(ه|ها)/.test(b1) || !/^(له|لها)/.test(c1)) { skip = true; continue; }
+        head = true; machine = /عليها/.test(b1); hasTask = /المهنة/.test(txt(row.getCell(4).value)); a1 = txt(row.getCell(1).value);
+        continue;
+      }
+      if (!head) { skip = true; continue; }
+      if (n === 2) { i2 = num(row.getCell(9).value); j2 = txt(row.getCell(10).value); continue; }
+      const o = num(row.getCell(2).value), x = num(row.getCell(3).value);
+      if (o) sumOut += o;
+      if (x) sumIn += x;
+      if (o || x) rows++;
+      if (hasTask) { const t = txt(row.getCell(4).value); if (t) tasks.set(t, (tasks.get(t) || 0) + 1); }
+    }
+    if (!head || !rows) continue;
+    const top = [...tasks.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    // نسبة العجز التقريبية للمكائن مكتوبة في الخانة I2 (كسر عشري)
+    const lossPct = machine && i2 && /العجز/.test(j2) ? Math.round(i2 * 100 * 1000) / 1000 : null;
+    out.push({
+      sheet: ws.name, name: ws.name.trim(), full_name: a1 || null, kind: machine ? 'machine' : 'worker',
+      task: top && taskNames.includes(top.trim()) ? top.trim() : null, loss_pct: lossPct, rows,
+      out: Math.round(sumOut * 1000) / 1000, in: Math.round(sumIn * 1000) / 1000, balance: Math.round((sumOut - sumIn) * 1000) / 1000,
+    });
+  }
+  return out;
+}
+
+r.post('/import', MANAGE, sheetUpload.single('file'), async (req, res) => {
+  if (!req.file) throw bad('ارفع ملف الإكسل');
+  const tasks = await many('select id, name from gd_tasks');
+  const sheets = await parseLedgerWorkbook(req.file.buffer, tasks.map((t) => t.name));
+  if (!sheets.length) throw bad('لم أجد في الملف أوراق عمال (عمود «عليه» و«له»)');
+  const parties = await many(`select p.id, lower(p.name) k, exists(select 1 from gd_moves m where m.party_id=p.id and m.dir='opening' and m.voided_at is null) as has_opening from gd_parties p`);
+  const byName = new Map(parties.map((p) => [p.k, p]));
+  for (const s of sheets) { const p = byName.get(s.name.toLowerCase()); s.party_id = p?.id || null; s.has_opening = !!p?.has_opening; }
+  if (req.query.commit !== '1') return res.json({ sheets });
+  const skip = new Set(String(req.body.skip || '').split('\n').filter(Boolean));
+  const result = await tx(async (db) => {
+    let created = 0, opened = 0;
+    for (const s of sheets) {
+      if (skip.has(s.sheet) || s.has_opening) continue;
+      let pid = s.party_id;
+      const taskId = s.task ? tasks.find((t) => t.name === s.task)?.id : null;
+      if (!pid) {
+        pid = (await db.query('insert into gd_parties(name, kind, task_id, loss_pct, note) values ($1,$2,$3,$4,$5) returning id',
+          [s.name, s.kind, taskId || null, s.loss_pct, s.full_name && s.full_name !== s.name ? s.full_name : null])).rows[0].id;
+        created++;
+      }
+      if (s.balance !== 0) {
+        await db.query(`insert into gd_moves(party_id, dir, weight, note, created_by) values ($1,'opening',$2,$3,$4)`,
+          [pid, s.balance, `رصيد افتتاحي من ملف الإكسل (عليه ${s.out} − له ${s.in})`, req.user.id]);
+        opened++;
+      }
+    }
+    await audit(db, req, 'golddesk.import', 'gd_parties', null, { file: req.file.originalname, created, opened });
+    return { created, opened };
+  });
+  res.json({ ...result, sheets });
+});
+
+export default r;

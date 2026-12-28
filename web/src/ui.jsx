@@ -1,5 +1,5 @@
 // مكونات الواجهة المشتركة
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
@@ -210,12 +210,12 @@ export function Select({ options, placeholder, ...p }) {
 }
 
 /** حقل وزن: لوحة أرقام على الجوال، يقبل الأرقام العربية */
-export function WeightInput({ value, onChange, big, ...p }) {
+export const WeightInput = forwardRef(function WeightInput({ value, onChange, big, ...p }, ref) {
   return (
-    <input className={`form-control weight ${big ? 'weight-big' : ''}`} inputMode="decimal" autoComplete="off" dir="ltr" placeholder="0.000"
+    <input ref={ref} className={`form-control weight ${big ? 'weight-big' : ''}`} inputMode="decimal" autoComplete="off" dir="ltr" placeholder="0.000"
       value={value} onChange={(e) => onChange(e.target.value.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.').replace(/[^\d.]/g, ''))} {...p} />
   );
-}
+});
 
 const BADGE = { ok: 'bg-success-subtle text-success-emphasis', warn: 'bg-warning-subtle text-warning-emphasis', bad: 'bg-danger-subtle text-danger-emphasis',
   info: 'bg-info-subtle text-info-emphasis', gold: 'badge-gold', muted: 'bg-body-secondary text-body-secondary border' };

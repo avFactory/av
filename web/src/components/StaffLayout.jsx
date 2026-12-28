@@ -8,6 +8,7 @@ import Bell from './Bell.jsx';
 
 const NAV = [
   ['المشرف', [
+    ['/gold', 'تسليم واستلام الذهب', ['golddesk.use', 'golddesk.manage']],
     ['/sup', 'الرئيسية', ['custody.issue', 'custody.receive', 'custody.view_all'], true],
     ['/sup/issue', 'تسليم ذهب للعامل', ['custody.issue']],
     ['/sup/receive', 'استلام ذهب من العامل', ['custody.receive']],
@@ -69,7 +70,7 @@ export default function StaffLayout() {
   const toggleGrp = (g) => setGroups((x) => { const n = { ...x, [g]: !isOpen(g) }; try { localStorage.setItem('nav_groups', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   // مسح ملصق طلب بقارئ الباركود من أي صفحة يفتح بيانات الطلب
   const navScan = useNavigate();
-  useScanner((code) => navScan(`/sup/scan?code=${encodeURIComponent(code)}`), can('scan.use', 'orders.view') && loc.pathname !== '/sup/scan');
+  useScanner((code) => navScan(`/sup/scan?code=${encodeURIComponent(code)}`), can('scan.use', 'orders.view') && loc.pathname !== '/sup/scan' && !loc.pathname.startsWith('/gold'));
   return (
     <div className="shell">
       {open && <div className="scrim" onClick={() => setOpen(false)} />}

@@ -1418,3 +1418,65 @@ test('أجور الجنيه (للقطعة) واللؤلؤ (لكل حبة): تُ�
   assert.deepEqual(lines.find((l) => l[0] === 'حبة'), ['حبة', 25, 3, 75]);
   assert.ok(lines.find((l) => l[0] === 'جرام'), 'بند أجرة الذهب');
 });
+
+test('تسليم واستلام الذهب (الدفتر المبسط): عليه/له، العجز الطبيعي، الباركود، الإلغاء، الجرد، واستيراد الإكسل', async () => {
+  const p = (await call('POST', '/gold-desk/parties', { name: 'عامل الدفتر', kind: 'worker', code: '901' })).data;
+  assert.ok(p.id, JSON.stringify(p));
+  assert.equal((await call('POST', '/gold-desk/parties', { name: 'عامل الدفتر' })).status, 409, 'الاسم مكرر');
+  // تسليم 100 جم ثم استلام 60 جم تشبيك (عجز طبيعي 0.15%)
+  const o = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '100', karat: 18, task: 'تشبيك', note: 'سلاسل' })).data;
+  assert.equal(o.party.balance, 100);
+  assert.ok(o.move.no >= 10000);
+  const i = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '60', karat: 18, task: 'تشبيك', pieces: 4 })).data;
+  assert.equal(i.party.balance, 40);
+  assert.equal(+i.party.normal.toFixed(3), 0.09);
+  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '0' })).status, 400);
+  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '1', task: 'مهنة غير موجودة' })).status, 400);
+  // البحث بالباركود
+  const lk = await call('GET', `/gold-desk/moves/lookup?code=G${i.move.no}`);
+  assert.equal(lk.data.party_name, 'عامل الدفتر');
+  assert.equal(lk.data.weight, 60);
+  // حركة خاطئة ثم إلغاؤها: الرصيد يرجع
+  const wrong = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '5' })).data;
+  assert.equal(wrong.party.balance, 45);
+  assert.equal((await call('POST', `/gold-desk/moves/${wrong.move.id}/void`, {})).status, 400, 'السبب مطلوب');
+  const v = (await call('POST', `/gold-desk/moves/${wrong.move.id}/void`, { reason: 'وزن خطأ' })).data;
+  assert.equal(v.party.balance, 40);
+  // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
+  const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null]);
+  assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
+  // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
+  const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;
+  assert.deepEqual([c.closing.shortage, c.closing.normal, c.closing.abnormal, c.closing.amount], [0.5, 0.09, 0.41, 159.9]);
+  assert.equal(c.party.balance, 39.5);
+  assert.equal(c.party.normal, 0, 'العجز الطبيعي يبدأ من جديد بعد الجرد');
+  assert.equal((await call('GET', '/gold-desk/closings')).data.find((x) => x.party_id === p.id).abnormal, 0.41);
+  const sum = (await call('GET', '/gold-desk/summary')).data;
+  assert.ok(sum.workers >= 39.5);
+  // ملف كشف Excel
+  const x = await fetch(`${base}/api/gold-desk/parties/${p.id}/statement.xlsx`, { headers: { cookie } });
+  assert.equal(x.status, 200);
+  // استيراد الإكسل: ورقة عامل (عليه/له) + ورقة مكينة (عليها/لها) + ورقة أخرى تُتجاهل
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const a = wb.addWorksheet('عامل مستورد');
+  a.addRow(['عامل مستورد', 'عليه  OUT', 'له     IN', 'المهنة']); a.addRow(['X', { formula: 'SUM(B3:B4)' }, { formula: 'SUM(C3:C4)' }]);
+  a.addRow([10000, 50, null, 'تركيب']); a.addRow([10001, null, 20.5, 'تركيب']); a.addRow([10002, 3, null, 'تركيب']);
+  const m = wb.addWorksheet('مكينة اختبار');
+  m.addRow(['مكينة', 'عليها', 'لها', 'الفارق']); m.addRow(['الاجمالي', 0, 0, '', '', '', '', '', 0.01, 'العجز الطبيعي التقريبي']); m.addRow([1, 10, 9.9]);
+  wb.addWorksheet('قاعدة البيانات').addRow(['اسم العامل', 'المهام']);
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  const up = async (commit) => { const fd = new FormData(); fd.append('file', new Blob([buf]), 'factory.xlsx'); const r = await fetch(`${base}/api/gold-desk/import${commit ? '?commit=1' : ''}`, { method: 'POST', headers: { cookie }, body: fd }); return { status: r.status, data: await r.json() }; };
+  const pv = await up(false);
+  assert.equal(pv.status, 200, JSON.stringify(pv.data));
+  assert.deepEqual(pv.data.sheets.map((s) => [s.name, s.kind, s.balance, s.task, s.loss_pct]), [['عامل مستورد', 'worker', 32.5, 'تركيب', null], ['مكينة اختبار', 'machine', 0.1, null, 1]],
+    'الصفوف بعد نهاية معادلة الإجمالي تُحتسب أيضاً');
+  const cm = await up(true);
+  assert.deepEqual([cm.data.created, cm.data.opened], [2, 2]);
+  const imported = (await call('GET', '/gold-desk/parties')).data.find((x) => x.name === 'عامل مستورد');
+  assert.equal(imported.balance, 32.5);
+  assert.equal(imported.task_name, 'تركيب');
+  const again = await up(true);
+  assert.deepEqual([again.data.created, again.data.opened], [0, 0], 'لا يتكرر الرصيد الافتتاحي');
+});
