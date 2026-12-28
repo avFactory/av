@@ -1517,7 +1517,18 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(await as('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1' }), 403, 'التسليم ممنوع');
   assert.equal(await as('POST', `/gold-desk/parties/${p.id}/close`, { counted: '1' }), 403, 'الجرد ممنوع');
   assert.equal(await as('POST', '/gold-desk/parties', { name: 'x' }), 403, 'إضافة العمال ممنوعة');
-  assert.equal((await pool.query("select count(*)::int n from permissions where code like 'golddesk.%'")).rows[0].n, 7);
+  assert.equal((await pool.query("select count(*)::int n from permissions where code like 'golddesk.%'")).rows[0].n, 8);
   const again = await up(true);
   assert.deepEqual([again.data.created, again.data.opened], [0, 0], 'لا يتكرر الرصيد الافتتاحي');
+  // التصفير: يحتاج كلمة التأكيد، يحفظ نسخة احتياطية، ويعيد ترقيم الباركود من 1
+  assert.equal((await call('POST', '/gold-desk/reset', { confirm: 'نعم' })).status, 400);
+  const nMoves = (await pool.query('select count(*)::int n from gd_moves')).rows[0].n;
+  const rs = (await call('POST', '/gold-desk/reset', { confirm: 'تصفير' })).data;
+  assert.equal(rs.moves, nMoves);
+  assert.equal((await pool.query('select count(*)::int n from gd_moves')).rows[0].n, 0);
+  assert.equal((await pool.query('select jsonb_array_length(backup->\'moves\') n from gd_resets where id=$1', [rs.id])).rows[0].n, nMoves);
+  assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1' })).data.move.lot, 1);
+  // بعد التصفير يُعاد الاستيراد فتنشأ الأرصدة الافتتاحية من جديد
+  const re = await up(true);
+  assert.ok(re.data.opened > 0);
 });

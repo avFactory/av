@@ -617,6 +617,7 @@ function SettingsModal({ open, onClose, parties }) {
   return (
     <Modal open wide onClose={onClose} title="العمال والمهن">
       {can('golddesk.import') && <ImportBox onDone={() => { reloadAll(); onClose(); }} />}
+      {can('golddesk.reset') && <ResetBox onDone={() => { reloadAll(); onClose(); }} />}
       {canEdit && <>
       <div className="card">
         <div className="card-header bg-transparent d-flex justify-content-between align-items-center"><b>العمال والمكائن</b>
@@ -652,6 +653,32 @@ function SettingsModal({ open, onClose, parties }) {
       </>}
       <PartyModal open={add || !!edit} party={edit} tasks={tasks0 || []} onClose={() => { setAdd(false); setEdit(null); }} onSaved={() => { setAdd(false); setEdit(null); reloadAll(); onClose(); }} />
     </Modal>
+  );
+}
+
+function ResetBox({ onDone }) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [withParties, setWithParties] = useState(false);
+  const [run, busy] = useAction();
+  const go = () => run(async () => {
+    const r = await api.post('/gold-desk/reset', { confirm, with_parties: withParties });
+    setOpen(false); setConfirm('');
+    onDone();
+    return r;
+  }, 'تم التصفير — النسخة الاحتياطية محفوظة');
+  return (
+    <div className="gd-reset">
+      {!open ? <Btn kind="danger" onClick={() => setOpen(true)}>🗑 تصفير كل العمليات</Btn> : (
+        <div className="card-body">
+          <b className="text-danger">تصفير كل عمليات التسليم والاستلام والجرد</b>
+          <p className="small mb-2">تُحذف كل الحركات والأرصدة الافتتاحية وتقارير الجرد، ويبدأ ترقيم الباركود من 000001. تُحفظ نسخة احتياطية كاملة داخل قاعدة البيانات قبل الحذف. المهن ونسب العجز وسعر الجرام تبقى كما هي.</p>
+          <label className="form-check mb-2"><input type="checkbox" className="form-check-input" checked={withParties} onChange={(e) => setWithParties(e.target.checked)} /> <span className="form-check-label">حذف العمال والمكائن أيضاً (تُنشأ من جديد عند استيراد الإكسل)</span></label>
+          <Field label="للتأكيد اكتب: تصفير"><Input value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+          <div className="hrow gap"><Btn kind="ghost" onClick={() => setOpen(false)}>إلغاء</Btn><Btn kind="danger" loading={busy} disabled={confirm.trim() !== 'تصفير'} onClick={go}>تصفير الآن</Btn></div>
+        </div>
+      )}
+    </div>
   );
 }
 

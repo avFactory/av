@@ -12,7 +12,7 @@ import { audit } from '../lib/audit.js';
 import { sendXlsx } from '../lib/xlsx.js';
 
 const r = Router();
-const ALL = ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'];
+const ALL = ['golddesk.reset', 'golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'];
 /** العرض متاح لمن لديه أي صلاحية في الصفحة */
 const USE = requirePerm(...ALL);
 const PARTIES = requirePerm('golddesk.parties');
@@ -365,6 +365,28 @@ export async function parseLedgerWorkbook(buffer, taskNames) {
   }
   return out;
 }
+
+/** تصفير كل العمليات (الحركات والجرد)، واختيارياً العمال والمكائن؛ تُحفظ نسخة كاملة في gd_resets قبل الحذف */
+r.post('/reset', requirePerm('golddesk.reset'), async (req, res) => {
+  if (String(req.body.confirm || '').trim() !== 'تصفير') throw bad('اكتب كلمة «تصفير» للتأكيد');
+  const withParties = req.body.with_parties === true || req.body.with_parties === 'true';
+  const out = await tx(async (db) => {
+    await db.query('lock table gd_moves, gd_closings, gd_parties in exclusive mode');
+    const rows = async (t) => (await db.query(`select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') j from ${t} x`)).rows[0].j;
+    const backup = { moves: await rows('gd_moves'), closings: await rows('gd_closings'), parties: await rows('gd_parties') };
+    const r0 = (await db.query('insert into gd_resets(with_parties, moves, closings, parties, backup, created_by) values ($1,$2,$3,$4,$5,$6) returning id',
+      [withParties, backup.moves.length, backup.closings.length, withParties ? backup.parties.length : 0, backup, req.user.id])).rows[0];
+    // الحركات تشير للجرد وللحركات السابقة (ref_id)، فتُحذف معاً
+    await db.query('update gd_moves set ref_id = null, closing_id = null');
+    await db.query('delete from gd_moves');
+    await db.query('delete from gd_closings');
+    if (withParties) await db.query('delete from gd_parties');
+    await db.query("select setval('gd_move_no', 10000, false), setval('gd_lot_no', 1, false)");
+    await audit(db, req, 'golddesk.reset', 'gd_reset', r0.id, { moves: backup.moves.length, closings: backup.closings.length, with_parties: withParties });
+    return { id: r0.id, moves: backup.moves.length, closings: backup.closings.length, parties: withParties ? backup.parties.length : 0 };
+  });
+  res.json(out);
+});
 
 r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
   if (!req.file) throw bad('ارفع ملف الإكسل');
