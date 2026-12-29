@@ -383,8 +383,10 @@ export function ScanInput({ onScan, placeholder = t('امسح QR أو اكتب �
   );
 }
 
-function CameraScanner({ onScan, onClose }) {
+export function CameraScanner({ onScan, onClose }) {
   const video = useRef(null);
+  const cb = useRef(onScan);
+  cb.current = onScan;
   const [err, setErr] = useState(null);
   useEffect(() => {
     let stream;
@@ -412,7 +414,7 @@ function CameraScanner({ onScan, onClose }) {
               const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
               found = jsQR(img.data, img.width, img.height)?.data;
             }
-            if (found) { navigator.vibrate?.(80); onScan(found); return; }
+            if (found) { navigator.vibrate?.(80); cb.current(found); return; }
           }
           raf = requestAnimationFrame(tick);
         };
@@ -420,7 +422,7 @@ function CameraScanner({ onScan, onClose }) {
       } catch { setErr(t('تعذر فتح الكاميرا - اسمح بالوصول أو استخدم قارئ الباركود')); }
     })();
     return () => { stopped = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); };
-  }, [onScan]);
+  }, []);
   return (
     <Modal open onClose={onClose} title="مسح رمز QR">
       {err ? <div className="alert alert-danger">{err}</div> : <video ref={video} className="cam" playsInline muted />}

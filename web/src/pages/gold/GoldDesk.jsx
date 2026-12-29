@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { useScanner } from '../../useScanner.js';
-import { Btn, Field, Input, Select, Modal, Loader, ErrorBox, Empty, WeightInput, ReasonModal, SearchSelect, useFetch, useAction, useToast, askConfirm } from '../../ui.jsx';
+import { Btn, CameraScanner, Field, Input, Select, Modal, Loader, ErrorBox, Empty, WeightInput, ReasonModal, SearchSelect, useFetch, useAction, useToast, askConfirm } from '../../ui.jsx';
 import { fmtW, fmtMoney, fmtDT } from '../../format.js';
 import { printGoldLabels, loadLabelCfg, saveLabelCfg, drawGoldLabel, moveCode } from '../../goldLabel.js';
 import { zebraPrinters } from '../../zebra.js';
@@ -296,6 +296,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [code, setCode] = useState('');
   const [refMove, setRefMove] = useState(null);
   const [trOpen, setTrOpen] = useState(false);
+  const [cam, setCam] = useState(false);
   const [trQ, setTrQ] = useState('');
   const { data: all } = useFetch(trOpen ? '/gold-desk/parties' : null);
   useEffect(() => { (dir === 'in' ? codeRef : ref).current?.focus(); }, [dir]);
@@ -353,9 +354,13 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
         </span>
         {(
           <span className="gd-scanf">
-            <small>{dir === 'in' ? 'امسح باركود القطعة (اختياري)' : 'امسح باركود القطعة إن كان عليها باركود (اختياري)'}</small>
-            <input ref={codeRef} className="form-control" dir="ltr" value={code} placeholder="امسح هنا ▮▯▮▮▯" onChange={(e) => setCode(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') scan(e); }} />
+            <small>{dir === 'in' ? 'امسح QR القطعة (اختياري)' : 'امسح QR القطعة إن كان عليها ملصق (اختياري)'}</small>
+            <span className="gd-scan-wrap">
+              <input ref={codeRef} className="form-control" dir="ltr" value={code} onChange={(e) => setCode(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') scan(e); }} />
+              {!code && <button type="button" className="gd-cam-btn" title="فتح الكاميرا لقراءة QR" onClick={() => setCam(true)}>📷 امسح هنا</button>}
+            </span>
+            {cam && <CameraScanner onClose={() => setCam(false)} onScan={(c) => { setCam(false); scan(null, c); }} />}
             {refMove && (
               <span className="gd-ref">
                 باركود <b dir="ltr">{moveCode(refMove)}</b> · الوزن السابق {fmtW(refMove.weight)}

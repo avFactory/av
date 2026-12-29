@@ -1463,3 +1463,7 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-add-k:hover { background: #f8efdc; }
 .gd-kw > input.weight { flex: 1 1 auto; width: auto; min-width: 120px; }
 .gd-ksel.big { height: auto; align-self: stretch; }
+/* زر الكاميرا داخل خانة المسح */
+.gd-scan-wrap { position: relative; display: block; }
+.gd-cam-btn { position: absolute; inset: 4px 25%; border: 0; background: transparent; font-weight: 800; color: #8a6a2a; font-size: 1rem; border-radius: 8px; cursor: pointer; }
+.gd-cam-btn:hover { background: #f6ead2; }
