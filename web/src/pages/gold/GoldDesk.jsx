@@ -60,7 +60,7 @@ function Home({ onLookup, onPrintCfg }) {
   const reloadAll = () => { reload(); reloadSum(); };
   const submitSearch = (e) => {
     e.preventDefault();
-    if (/^g?-?\d{4,9}$/i.test(q.trim()) && !list.length) { onLookup(q.trim()); setQ(''); return; }
+    if (/^(gd?)?-?\d{4,9}$/i.test(q.trim()) && !list.length) { onLookup(q.trim()); setQ(''); return; }
     if (list.length === 1) nav(`/gold/${list[0].id}`);
   };
   return (
@@ -793,7 +793,7 @@ function PrintCfgModal({ open, onClose }) {
   const toast = useToast();
   useEffect(() => { if (open) setCfg(loadLabelCfg()); }, [open]);
   useEffect(() => { if (open) saveLabelCfg(cfg); }, [cfg, open]);
-  const sample = { no: 10327, dir: 'in', weight: 12.57, karat: 18, party_name: 'اسم العامل', task: 'تشبيك', pieces: 3, created_at: new Date().toISOString() };
+  const sample = { no: 10327, lot: 1, dir: 'out', weight: 12.57, karat: 18, party_name: 'اسم العامل', task: 'تشبيك', pieces: 3, zircon_g: 1.2, diamond_ct: 0.75, pearl_g: 2.5, note: 'عقود الملاذ الجديدة للمعرض', created_at: new Date().toISOString() };
   useEffect(() => {
     if (!open) return;
     drawGoldLabel(sample, { dpi: 300, w: Number(cfg.w) || 50, h: Number(cfg.h) || 25 }).then((c) => setPreview(c.toDataURL()));

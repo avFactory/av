@@ -1442,6 +1442,19 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const dt = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', details: { pearl: { cm: '40', g1: '12.5', n: '20', g2: '3.25' }, diamonds: [{ shape: 'round', size: '2.0', n: '10', ct: '0.3' }, { shape: 'heart', size: '5×5', n: '1', ct: '0.52' }] } })).data.move;
   assert.deepEqual([dt.pearl_g, dt.diamond_ct, dt.details.diamonds.length, dt.details.pearl.cm], [15.75, 0.82, 2, 40]);
   assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: { diamonds: [{ lot_id: 999999, shape: 'راوند', size: '1', ct: '1' }] } })).status, 400, 'صنف غير موجود في المخزون');
+  // QR القطعة: GD-رقم القطعة (وبتخطيط لوحة المفاتيح العربي) + تتبع المراحل
+  {
+    const o1 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', pieces: 2, note: 'عقود الملاذ الجديدة للمعرض' })).data.move;
+    const code = `GD-${String(o1.lot).padStart(6, '0')}`;
+    assert.equal((await call('GET', `/gold-desk/moves/lookup?code=${code}`)).data.id, o1.id);
+    assert.equal((await call('GET', `/gold-desk/moves/lookup?code=${encodeURIComponent('لي-' + String(o1.lot).padStart(6, '0'))}`)).data.id, o1.id);
+    const i1 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '3', ref_id: o1.id })).data.move;
+    const t = (await call('GET', `/gold-desk/lots/${o1.lot}`)).data;
+    assert.deepEqual(t.moves.map((m) => m.dir), ['out', 'in']);
+    assert.equal(t.holder, null);
+    assert.equal((await call('GET', '/gold-desk/lots/999999')).status, 404);
+    for (const m of [o1, i1]) await call('POST', `/gold-desk/moves/${m.id}/void`, { reason: 'تجربة' });
+  }
   // الربط بمخزون الألماس: التسليم يصرف من المخزن، والاستلام يُسجَّل مُركّباً، والإلغاء يعكس، ولا صرف فوق المتوفر
   {
     await call('POST', '/stones/import/commit', { rows: [{ name: 'راوند 1.3 mm', carats: '10', count: 100 }] });
@@ -1480,7 +1493,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;

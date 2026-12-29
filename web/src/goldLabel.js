@@ -1,5 +1,5 @@
-// ملصق وزن الذهب: اسم العامل، الوزن بخط كبير، العيار، المهنة، التاريخ، وباركود رقم الحركة (G + الرقم)
-import { drawCode128, code128, modules } from './code128.js';
+// ملصق وزن الذهب: QR برقم القطعة (يُمسح في «مسح QR» لتتبع مراحلها) + العامل، الوزن، الرقم، العدد، الأحجار، وبداية الملاحظة
+import QRCode from 'qrcode';
 import { canvasToZpl, zebraSend } from './zebra.js';
 
 const MM = 25.4;
@@ -12,6 +12,10 @@ export const saveLabelCfg = (c) => { try { localStorage.setItem(LABEL_KEY, JSON.
 
 /** رقم الباركود: باركود القطعة من 6 خانات (000001)، والحركات القديمة G+رقم */
 export const moveCode = (m) => (m.lot ? String(m.lot).padStart(6, '0') : `G${m.no}`);
+/** محتوى QR: GD- + رقم القطعة (حتى لا يلتبس برقم طلب في شاشة المسح) */
+export const qrText = (m) => (m.lot ? `GD-${moveCode(m)}` : moveCode(m));
+/** أول 3 كلمات من الملاحظة */
+export const noteHead = (t) => { const w = String(t || '').trim().split(/\s+/).filter(Boolean); return w.slice(0, 3).join(' ') + (w.length > 3 ? '…' : ''); };
 const two = (n) => String(n).padStart(2, '0');
 const stamp = (d) => { const x = new Date(d); return `${two(x.getDate())}/${two(x.getMonth() + 1)}/${x.getFullYear()} ${two(x.getHours())}:${two(x.getMinutes())}`; };
 
@@ -36,39 +40,49 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   const pad = 1.6 * d;
   const inner = W - 2 * pad;
 
-  // السطر الأول: من/إلى العامل (يمين) والعيار (يسار)
-  ctx.textBaseline = 'top';
-  ctx.font = `700 ${pt(7.5)}px ${FONT}`;
-  const who = `${m.dir === 'in' ? 'من' : m.dir === 'out' ? 'إلى' : ''} ${m.party_name || ''}`.trim();
-  const kar = m.karat ? `عيار ${m.karat}` : '';
-  const karW = kar ? ctx.measureText(kar).width + 1.5 * d : 0;
-  ctx.direction = 'rtl'; ctx.textAlign = 'right';
-  ctx.fillText(fit(ctx, who, inner - karW), W - pad, pad);
-  if (kar) { ctx.textAlign = 'left'; ctx.fillText(kar, pad, pad); }
-  let y = pad + pt(7.5) * 1.2;
+  // QR مربع على اليسار بوحدة عدد صحيح من النقاط (مع هامش أبيض)
+  const qr = QRCode.create(qrText(m), { errorCorrectionLevel: 'M' }).modules;
+  const side = Math.min(H - 2 * pad, W * 0.36);
+  const unit = Math.max(1, Math.floor(side / (qr.size + 2)));
+  const qs = unit * qr.size;
+  const qx = Math.round(pad + unit), qy = Math.round((H - qs) / 2);
+  for (let r = 0; r < qr.size; r++) for (let k = 0; k < qr.size; k++) if (qr.data[r * qr.size + k]) ctx.fillRect(qx + k * unit, qy + r * unit, unit, unit);
 
+  // النصوص على اليمين
+  const right = W - pad, tw = right - (qx + qs + 1.4 * d);
+  const line = (txt, size, weight, gap = 1.2) => {
+    if (!txt) return;
+    ctx.font = `${weight} ${pt(size)}px ${FONT}`;
+    ctx.fillText(fit(ctx, txt, tw), right, y);
+    y += pt(size) * gap;
+  };
+  ctx.textBaseline = 'top'; ctx.direction = 'rtl'; ctx.textAlign = 'right';
+  // تقسيم أجزاء على سطرين عند الحاجة
+  const wrap = (parts, size, weight) => {
+    ctx.font = `${weight} ${pt(size)}px ${FONT}`;
+    const out = [];
+    for (const x of parts) {
+      const cur = out[out.length - 1];
+      if (cur && ctx.measureText(`${cur} · ${x}`).width <= tw) out[out.length - 1] = `${cur} · ${x}`; else out.push(x);
+    }
+    return out;
+  };
+  const stones = [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألماس', 'ct'], ['pearl_g', 'لؤلؤ', 'g'], ['stone_g', 'حجر', 'g']]
+    .filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u}`);
+  const small = [...wrap(stones, 6.2, 600), noteHead(m.note)].filter(Boolean);
+  const used = pt(7.5) * 1.2 + pt(12) * 1.1 + pt(7) * 1.25 + small.length * pt(6.2) * 1.22;
+  const withDate = used + pt(5.5) <= H - 2 * pad;
+  let y = pad + Math.max(0, (H - 2 * pad - used - (withDate ? pt(5.5) : 0)) / 2);
+  line([`${m.dir === 'in' ? 'من' : m.dir === 'out' ? 'إلى' : ''} ${m.party_name || ''}`.trim(), m.karat ? `عيار ${m.karat}` : null].filter(Boolean).join(' · '), 7.5, 700);
   // الوزن بخط كبير
-  ctx.direction = 'ltr'; ctx.textAlign = 'center';
-  ctx.font = `800 ${pt(15)}px ${FONT}`;
-  ctx.fillText(`${Number(m.weight).toFixed(3)} g`, W / 2, y);
-  y += pt(15) * 1.08;
-
-  // الباركود: عرض الوحدة عدد صحيح من النقاط حتى يُقرأ بدقة، مع هامش أبيض
-  const code = moveCode(m);
-  const mods = modules(code128(code)) + 20;
-  const unit = Math.max(1, Math.floor(inner / mods));
-  const bottomH = pt(6) * 1.25;
-  const bh = Math.max(4 * d, H - y - bottomH - pad * 0.6);
-  const bw = (mods - 20) * unit;
-  drawCode128(ctx, code, Math.round((W - bw) / 2), Math.round(y), unit, Math.round(bh));
-  y += bh + 0.4 * d;
-
-  // السطر الأخير: الرقم · التاريخ · المهنة
-  ctx.font = `600 ${pt(6)}px ${FONT}`;
-  ctx.direction = 'rtl'; ctx.textAlign = 'center';
-  const st = [['zircon_g', 'زركون'], ['stone_g', 'حجر'], ['pearl_g', 'لؤلؤ'], ['diamond_ct', 'ألماس']].filter(([k]) => Number(m[k]) > 0).map(([k, l]) => `${l} ${Number(m[k])}${k === 'diamond_ct' ? 'ct' : 'g'}`).join(' · ');
-  const tail = [code, stamp(m.created_at), st || m.task, !st && m.pieces ? `${m.pieces} قطعة` : null].filter(Boolean).join(' · ');
-  ctx.fillText(fit(ctx, tail, inner), W / 2, y);
+  ctx.font = `800 ${pt(12)}px ${FONT}`;
+  ctx.direction = 'ltr';
+  ctx.fillText(`${Number(m.weight).toFixed(3)} g`, right, y, tw);
+  ctx.direction = 'rtl';
+  y += pt(12) * 1.1;
+  line([`رقم ${moveCode(m)}`, m.pieces ? `العدد ${m.pieces}` : null].filter(Boolean).join(' · '), 7, 800, 1.25);
+  for (const t of small) line(t, 6.2, 600, 1.22);
+  if (withDate) line(stamp(m.created_at), 5.5, 500);
   return c;
 }
 

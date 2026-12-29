@@ -1,6 +1,7 @@
 // تسليم واستلام الذهب — دفتر مبسط مثل ملف الإكسل:
 // لكل عامل/مكينة: «عليه» (ذهب سُلِّم له) و«له» (ذهب استُلم منه) والرصيد = عليه − له.
 // العجز الطبيعي = الوزن المستلم × نسبة المهنة، ويُحسم عند الجرد مع العجز غير الطبيعي.
+import { normalizeScan } from '../lib/shortName.js';
 import { Router } from 'express';
 import multer from 'multer';
 import ExcelJS from 'exceljs';
@@ -335,19 +336,30 @@ r.post('/moves/:id/void', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.v
 
 /** البحث برقم الحركة أو بمسح الباركود (G10327) */
 r.get('/moves/lookup', USE, async (req, res) => {
-  const code = String(req.query.code || '').trim().toUpperCase().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  const code = normalizeScan(req.query.code).toUpperCase();
   const sel = `select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id`;
   let m;
   const legacy = code.match(/^G-?(\d{3,9})$/);
   if (legacy) m = await one(`${sel} where m.no=$1`, [Number(legacy[1])]);
   else {
-    // باركود القطعة: آخر حركة سارية عليه (عند من هي الآن)
-    const mm = code.match(/^(\d{1,9})$/);
+    // رقم القطعة (QR: GD-000001، أو الرقم فقط): آخر حركة سارية عليه (عند من هي الآن)
+    const mm = code.match(/^(?:GD-?)?(\d{1,9})$/);
     if (!mm) throw bad('رمز غير صالح');
     m = await one(`${sel} where m.lot=$1 and m.voided_at is null order by m.id desc limit 1`, [Number(mm[1])]);
   }
   if (!m) throw notFound(`لا توجد حركة بالباركود ${code}`);
   res.json(m);
+});
+
+/** تتبع القطعة برقمها: كل الحركات بالترتيب (المراحل بين العمال والمكائن) وعند من هي الآن */
+r.get('/lots/:lot', USE, async (req, res) => {
+  const lot = int(req.params.lot, 'رقم القطعة');
+  const moves = await many(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id
+    where m.lot=$1 order by m.id`, [lot]);
+  if (!moves.length) throw notFound(`لا توجد قطعة بالرقم ${String(lot).padStart(6, '0')}`);
+  const live = moves.filter((m) => !m.voided_at);
+  const last = live[live.length - 1] || null;
+  res.json({ lot, moves, last, holder: last?.dir === 'out' ? { id: last.party_id, name: last.party_name, kind: last.party_kind } : null });
 });
 
 /** حركات يوم واحد لكل العمال */
@@ -472,7 +484,16 @@ function similar(name, kind, parties) {
   }).filter((x) => x.d <= Math.max(1, Math.floor(a.length / 4)) || x.d <= 1).sort((x, y) => x.d - y.d).slice(0, 3);
 }
 
+/** قارئ ExcelJS المتدفق يتعثر أحياناً (حسب التوقيت) إذا وصلت ورقة قبل بيانات المصنف: نعيد المحاولة */
 export async function parseLedgerWorkbook(buffer, taskNames) {
+  for (let i = 0; ; i++) {
+    try { return await parseLedgerOnce(buffer, taskNames); } catch (e) {
+      if (i >= 4 || !(e instanceof TypeError) || !/sheets/.test(e.message)) throw e;
+    }
+  }
+}
+
+async function parseLedgerOnce(buffer, taskNames) {
   const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from(buffer), { sharedStrings: 'cache', worksheets: 'emit', hyperlinks: 'ignore', styles: 'ignore', entries: 'emit' });
   const out = [];
   for await (const ws of reader) {

@@ -5,6 +5,7 @@ import { api, fileUrl } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { fmtW, DESIGN_STATUS } from '../../format.js';
 import OrderGroupItems from '../../components/OrderGroupItems.jsx';
+import PieceTrack from '../gold/PieceTrack.jsx';
 import { Card, Page, ScanInput, useToast, Kv, LinkBtn, Badge, FileLink } from '../../ui.jsx';
 
 /** مسح QR الطلب للوصول المباشر لبياناته (مع تطبيق الصلاحيات في الخادم) */
@@ -12,17 +13,29 @@ export default function Scan() {
   const { can } = useAuth();
   const toast = useToast();
   const [o, setO] = useState(null);
+  const [piece, setPiece] = useState(null);
   const nav = useNavigate();
   const scan = async (code) => {
     // باركود وزن من «تسليم واستلام الذهب» (G + الرقم)
-    if (/^G-?\d{3,9}$/i.test(String(code).trim()) && can('golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import')) { nav(`/gold?code=${encodeURIComponent(String(code).trim())}`); return; }
+    // QR قطعة الذهب من «تسليم واستلام الذهب» (GD-000001، والقديم G + الرقم): تتبع مراحلها
+    const c = String(code).trim();
+    if (/^(G|GD|لي|ل)-?\d{1,9}$/i.test(c) && can('golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import')) {
+      try {
+        const m = await api.get(`/gold-desk/moves/lookup?code=${encodeURIComponent(c)}`);
+        if (!m.lot) { nav(`/gold?code=${encodeURIComponent(c)}`); return; }
+        setO(null); setPiece(await api.get(`/gold-desk/lots/${m.lot}`));
+      } catch (e) { setPiece(null); toast(e.message, 'bad'); }
+      return;
+    }
+    setPiece(null);
     try { setO(await api.get(`/sup/lookup?code=${encodeURIComponent(code)}`)); } catch (e) { setO(null); toast(e.message, 'bad'); } };
   const [sp] = useSearchParams();
   useEffect(() => { if (sp.get('code')) scan(sp.get('code')); }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
   useScanner(scan);
   return (
-    <Page title="مسح QR" subtitle="امسح ملصق الطلب بالكاميرا أو قارئ الباركود">
+    <Page title="مسح QR" subtitle="امسح ملصق الطلب أو QR قطعة الذهب بالكاميرا أو القارئ">
       <ScanInput onScan={scan} />
+      {piece && <PieceTrack t={piece} />}
       {o && (
         <Card className="mt" title={<span>{o.group?.length > 1 ? <>{o.cart_ref} <span className="small text-body-secondary">— الطلب كامل ({o.group.length} أصناف)</span></> : <>{o.order_no} — {o.title}</>}</span>} actions={<Badge tone="gold">{o.stage_name || o.status}</Badge>}>
           {o.thumb && <FileLink path={o.thumb} image className="order-hero mb-3" style={{ maxWidth: 360 }}><img src={fileUrl(o.thumb, 800)} alt={o.title} /></FileLink>}

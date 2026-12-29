@@ -1440,3 +1440,13 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-sizes { width: 200px; }
 .gd-dia-warn { grid-column: 1 / -1; color: #b3261e; font-size: .75rem; font-weight: 700; }
 .gd-dia-back { font-size: .8rem; display: flex; gap: 6px; align-items: center; justify-content: center; }
+
+/* تتبع قطعة الذهب */
+.pt-steps { list-style: none; margin: 0; padding: 0; position: relative; }
+.pt-steps li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px dashed #e6dcc8; }
+.pt-steps li:last-child { border-bottom: 0; }
+.pt-steps li.void { opacity: .45; text-decoration: line-through; }
+.pt-steps li.out b:first-child { color: #b45309; }
+.pt-steps li.in b:first-child { color: #15803d; }
+.pt-dot { font-size: 1.2rem; }
+.pt-task { margin-inline-start: 8px; font-size: .75rem; background: #f4ecdc; border-radius: 10px; padding: 1px 8px; }
