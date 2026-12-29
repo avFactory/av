@@ -1469,6 +1469,11 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     assert.equal((await call('GET', `/gold-desk/moves/lookup?code=${code}`)).data.id, o1.id);
     assert.equal((await call('GET', `/gold-desk/moves/lookup?code=${encodeURIComponent('لي-' + String(o1.lot).padStart(6, '0'))}`)).data.id, o1.id);
     const i1 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '3', ref_id: o1.id })).data.move;
+    const lotsOpen = (await call('GET', '/gold-desk/lots?status=open')).data;
+    assert.ok(!lotsOpen.rows.some((x) => x.lot === o1.lot), 'المستلمة ليست ضمن «عند العمال»');
+    const done = (await call('GET', `/gold-desk/lots?status=done&q=${encodeURIComponent('الملاذ')}`)).data.rows;
+    assert.deepEqual(done.map((x) => [x.lot, x.moves, x.pieces, x.dir]), [[o1.lot, 2, 2, 'in']]);
+    assert.equal((await call('GET', `/gold-desk/lots?status=all&q=GD-${String(o1.lot).padStart(6, '0')}`)).data.rows.length, 1);
     const t = (await call('GET', `/gold-desk/lots/${o1.lot}`)).data;
     assert.deepEqual(t.moves.map((m) => m.dir), ['out', 'in']);
     assert.equal(t.holder, null);

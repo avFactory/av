@@ -59,6 +59,7 @@ const InvoiceView = L(() => import('./pages/admin/InvoiceView.jsx'));
 const Payments = L(() => import('./pages/admin/Payments.jsx'));
 const Expenses = L(() => import('./pages/admin/Expenses.jsx'));
 const GoldDesk = L(() => import('./pages/gold/GoldDesk.jsx'));
+const GoldPieces = L(() => import('./pages/gold/Pieces.jsx'));
 const Reports = L(() => import('./pages/admin/Reports.jsx'));
 const Audit = L(() => import('./pages/admin/Audit.jsx'));
 const Settings = L(() => import('./pages/admin/Settings.jsx'));
@@ -161,6 +162,7 @@ export default function App() {
           <Route path="/admin/payments" element={S(<Payments />, ['finance.view'])} />
           <Route path="/admin/expenses" element={S(<Expenses />, ['finance.view'])} />
           <Route path="/gold" element={S(<GoldDesk />, ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'])} />
+          <Route path="/sup/pieces" element={S(<GoldPieces />, ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'])} />
           <Route path="/gold/:id" element={S(<GoldDesk />, ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'])} />
           <Route path="/admin/reports" element={S(<Reports />, ['reports.view', 'loss.review'])} />
           <Route path="/admin/audit" element={S(<Audit />, ['audit.view'])} />
