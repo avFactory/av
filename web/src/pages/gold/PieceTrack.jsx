@@ -29,7 +29,7 @@ export default function PieceTrack({ t }) {
             <span className="pt-dot">{m.dir === 'out' ? '📤' : '📥'}</span>
             <div>
               <b>{m.dir === 'out' ? 'تسليم إلى' : 'استلام من'} {m.party_name}</b>{m.task ? <span className="pt-task">{m.task}</span> : null}
-              <div className="small"><b dir="ltr">{fmtW(m.weight)} g</b>{m.karat ? ` · عيار ${karatLabel(m)}` : ''}{stones(m) ? ` · ${stones(m)}` : ''}{m.details ? ` · ${detailsText(m.details)}` : ''}</div>
+              <div className="small"><b dir="ltr">{fmtW(m.gross ?? m.weight)} g</b>{stones(m) ? ` (ذهب ${fmtW(m.weight)})` : ''}{m.karat ? ` · عيار ${karatLabel(m)}` : ''}{stones(m) ? ` · ${stones(m)}` : ''}{m.details ? ` · ${detailsText(m.details)}` : ''}</div>
               <div className="small text-body-secondary">{when(m.created_at)} · {m.by_name || ''}{m.voided_at ? ` · ملغاة: ${m.void_reason || ''}` : ''}</div>
             </div>
           </li>

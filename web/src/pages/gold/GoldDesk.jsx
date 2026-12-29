@@ -14,7 +14,12 @@ const KARATS = [18, 21, 24];
 const KIND = { worker: 'عامل', machine: 'مكينة' };
 /** الأحجار مع الحركة: [المفتاح، الاسم، الوحدة] */
 const STONES = [['zircon_g', 'زركون', 'جم'], ['stone_g', 'حجر', 'جم'], ['pearl_g', 'لؤلؤ', 'جم'], ['diamond_ct', 'ألماس', 'قيراط']];
-const stonesText = (m) => STONES.filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u === 'قيراط' ? 'ct' : 'g'}`).join(' · ');
+const stonesText = (m) => {
+  const st = STONES.filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u === 'قيراط' ? 'ct' : 'g'}`);
+  return st.length ? [`ذهب ${fmtW(m.weight)}g`, ...st].join(' · ') : '';
+};
+/** الوزن الإجمالي المسجل على العامل (الذهب + الأحجار) */
+const grossOf = (m) => m.gross ?? m.weight;
 const numOnly = (v) => String(v).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫', '.').replace(/[^\d.]/g, '');
 const g = (v) => `${fmtW(v)} جم`;
 const pref = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
@@ -203,7 +208,7 @@ function PartyView({ id, onPrintCfg }) {
 
       {last && (
         <div className={`gd-last ${last.dir}`}>
-          <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(last.weight)}</b>{last.karat ? ` · عيار ${karatLabel(last)}` : ''} — رقم <b dir="ltr">{moveCode(last)}</b></div>
+          <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(grossOf(last))}</b>{last.karat ? ` · عيار ${karatLabel(last)}` : ''} — رقم <b dir="ltr">{moveCode(last)}</b></div>
           <div className="hrow gap">
             <Btn size="sm" onClick={() => print(last)}>🖨 طباعة الباركود</Btn>
             {canVoid(last) && <Btn size="sm" kind="ghost" onClick={() => setVoidM(last)}>إلغاء</Btn>}
@@ -229,8 +234,8 @@ function PartyView({ id, onPrintCfg }) {
                 <tr key={m.id} className={m.voided_at ? 'gd-void' : m.dir === 'opening' || m.dir === 'adjust' ? 'gd-adj' : ''}>
                   <td dir="ltr" className="text-nowrap">{m.no}</td>
                   <td className="text-nowrap small">{fmtDT(m.created_at)}</td>
-                  <td className="num out">{m.dir === 'out' ? fmtW(m.weight) : m.dir !== 'in' && m.weight > 0 ? fmtW(m.weight) : ''}</td>
-                  <td className="num in">{m.dir === 'in' ? fmtW(m.weight) : m.dir !== 'out' && m.weight < 0 ? fmtW(-m.weight) : ''}</td>
+                  <td className="num out">{m.dir === 'out' ? fmtW(grossOf(m)) : m.dir !== 'in' && m.weight > 0 ? fmtW(m.weight) : ''}</td>
+                  <td className="num in">{m.dir === 'in' ? fmtW(grossOf(m)) : m.dir !== 'out' && m.weight < 0 ? fmtW(-m.weight) : ''}</td>
                   <td className="num"><b>{m.balance == null ? '—' : fmtW(m.balance)}</b></td>
                   <td>{karatLabel(m)}</td>
                   <td>{m.task || (m.dir === 'opening' ? 'رصيد افتتاحي' : m.dir === 'adjust' ? 'تسوية جرد' : '')}</td>
@@ -257,7 +262,7 @@ function PartyView({ id, onPrintCfg }) {
         </div>
       )}
 
-      <ReasonModal open={!!voidM} title={voidM ? `إلغاء الحركة ${voidM.no} (${g(voidM.weight)})` : ''} label="سبب الإلغاء" danger busy={busy} onClose={() => setVoidM(null)} onSubmit={doVoid} />
+      <ReasonModal open={!!voidM} title={voidM ? `إلغاء الحركة ${voidM.no} (${g(grossOf(voidM))})` : ''} label="سبب الإلغاء" danger busy={busy} onClose={() => setVoidM(null)} onSubmit={doVoid} />
       {canClose && <CloseModal open={closeOpen} party={p} onClose={() => setCloseOpen(false)} onDone={() => { setCloseOpen(false); reload(); }} />}
       {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} onDeleted={(t) => { setEditOpen(false); nav(t?.id ? `/gold/${t.id}` : '/gold'); }} />}
     </div>
@@ -339,11 +344,13 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   };
   const diff = refMove && weight !== '' ? Math.round((gold - refMove.weight) * 1000) / 1000 : null;
   const targets = (all || []).filter((x) => x.active && x.id !== party.id && (!trQ || x.name.includes(trQ.trim()) || nameEn(x).toLowerCase().includes(trQ.trim().toLowerCase()) || (x.code || '').includes(trQ.trim())));
-  const after = dir === 'out' ? party.balance + gold : party.balance - gold;
+
   // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
   const parts = [['ذهب', gold], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', pearlG(st)],
     ['ألماس', diamondCt(st) * 0.2, diamondCt(st)]].filter(([, w]) => w > 0);
   const total = parts.reduce((a, [, w]) => a + w, 0);
+  // يُسجَّل على العامل الوزن الإجمالي (الذهب + الأحجار)
+  const after = dir === 'out' ? party.balance + total : party.balance - total;
   return (
     <form onSubmit={submit} className={`gd-form ${dir}`}>
       <div className="gd-form-h">
@@ -363,7 +370,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
             {cam && <CameraScanner onClose={() => setCam(false)} onScan={(c) => { setCam(false); scan(null, c); }} />}
             {refMove && (
               <span className="gd-ref">
-                باركود <b dir="ltr">{moveCode(refMove)}</b> · الوزن السابق {fmtW(refMove.weight)}
+                رقم <b dir="ltr">{moveCode(refMove)}</b> · الذهب السابق {fmtW(refMove.weight)}
                 {diff !== null && diff !== 0 && <b className={diff > 0 ? 'up' : 'down'}> · {diff > 0 ? 'زيادة' : 'نقص'} {fmtW(Math.abs(diff))}</b>}
                 <button type="button" className="btn-x" title="إلغاء الربط" onClick={() => setRefMove(null)}>×</button>
               </span>
@@ -451,7 +458,7 @@ function MoveModal({ move, onClose, onOpen }) {
     <Modal open onClose={onClose} title={`باركود ${moveCode(move)}`}>
       {move.voided_at && <div className="alert alert-danger mb-0">هذه الحركة ملغاة: {move.void_reason}</div>}
       <div className="gd-scan">
-        <div className="gd-scan-w">{g(move.weight)}</div>
+        <div className="gd-scan-w">{g(grossOf(move))}</div>
         <div>{move.dir === 'in' ? 'مستلم من' : 'مسلّم إلى'} <b>{move.party_name}</b>{move.karat ? ` · عيار ${karatLabel(move)}` : ''}{move.task ? ` · ${move.task}` : ''}</div>
         <div className="small text-body-secondary">{fmtDT(move.created_at)} · بواسطة {move.by_name || '—'}{move.pieces ? ` · ${move.pieces} قطعة` : ''}</div>
         {stonesText(move) && <div className="fw-semibold">{stonesText(move)}</div>}
@@ -571,8 +578,8 @@ function TodayModal({ open, onClose }) {
   const { data } = useFetch(open ? `/gold-desk/moves?day=${day}` : null, { live: ['gd_moves'] });
   if (!open) return null;
   const live = (data || []).filter((m) => !m.voided_at);
-  const out = live.filter((m) => m.dir === 'out').reduce((a, m) => a + m.weight, 0);
-  const inn = live.filter((m) => m.dir === 'in').reduce((a, m) => a + m.weight, 0);
+  const out = live.filter((m) => m.dir === 'out').reduce((a, m) => a + grossOf(m), 0);
+  const inn = live.filter((m) => m.dir === 'in').reduce((a, m) => a + grossOf(m), 0);
   return (
     <Modal open wide onClose={onClose} title="حركات اليوم">
       <div className="hrow gap wrap align-items-end">
@@ -587,7 +594,7 @@ function TodayModal({ open, onClose }) {
               <tr key={m.id} className={m.voided_at ? 'gd-void' : ''}>
                 <td dir="ltr">{m.no}</td><td className="small">{new Date(m.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</td>
                 <td><Link to={`/gold/${m.party_id}`} className="link" onClick={onClose}>{m.party_name}</Link></td>
-                <td className="num out">{m.dir === 'out' ? fmtW(m.weight) : ''}</td><td className="num in">{m.dir === 'in' ? fmtW(m.weight) : ''}</td>
+                <td className="num out">{m.dir === 'out' ? fmtW(grossOf(m)) : ''}</td><td className="num in">{m.dir === 'in' ? fmtW(grossOf(m)) : ''}</td>
                 <td>{karatLabel(m)}</td><td>{m.task || (m.dir === 'adjust' ? 'تسوية جرد' : m.dir === 'opening' ? 'افتتاحي' : '')}</td><td className="small">{m.note}</td><td className="small">{m.by_name}</td>
               </tr>
             ))}</tbody>
@@ -826,7 +833,7 @@ function PrintCfgModal({ open, onClose }) {
   const toast = useToast();
   useEffect(() => { if (open) setCfg(loadLabelCfg()); }, [open]);
   useEffect(() => { if (open) saveLabelCfg(cfg); }, [cfg, open]);
-  const sample = { no: 10327, lot: 1, dir: 'out', weight: 12.57, karat: 18, party_name: 'اسم العامل', task: 'تشبيك', pieces: 3, zircon_g: 1.2, diamond_ct: 0.75, pearl_g: 2.5, note: 'عقود الملاذ الجديدة للمعرض', created_at: new Date().toISOString() };
+  const sample = { no: 10327, lot: 1, dir: 'out', weight: 12.57, gross: 16.42, karat: 18, party_name: 'اسم العامل', task: 'تشبيك', pieces: 3, zircon_g: 1.2, diamond_ct: 0.75, pearl_g: 2.5, note: 'عقود الملاذ الجديدة للمعرض', created_at: new Date().toISOString() };
   useEffect(() => {
     if (!open) return;
     drawGoldLabel(sample, { dpi: 300, w: Number(cfg.w) || 50, h: Number(cfg.h) || 25 }).then((c) => setPreview(c.toDataURL()));

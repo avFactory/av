@@ -69,7 +69,8 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   };
   const stones = [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألماس', 'ct'], ['pearl_g', 'لؤلؤ', 'g'], ['stone_g', 'حجر', 'g']]
     .filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u}`);
-  const small = [...wrap(stones, 6.2, 600), noteHead(m.note)].filter(Boolean);
+  // الوزن الكبير إجمالي، والذهب وحده أول الأحجار
+  const small = [...wrap(stones.length ? [`ذهب ${Number(m.weight)}g`, ...stones] : [], 6.2, 600), noteHead(m.note)].filter(Boolean);
   const used = pt(7.5) * 1.2 + pt(12) * 1.1 + pt(7) * 1.25 + small.length * pt(6.2) * 1.22;
   const withDate = used + pt(5.5) <= H - 2 * pad;
   let y = pad + Math.max(0, (H - 2 * pad - used - (withDate ? pt(5.5) : 0)) / 2);
@@ -77,7 +78,7 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   // الوزن بخط كبير
   ctx.font = `800 ${pt(12)}px ${FONT}`;
   ctx.direction = 'ltr';
-  ctx.fillText(`${Number(m.weight).toFixed(3)} g`, right, y, tw);
+  ctx.fillText(`${Number(m.gross ?? m.weight).toFixed(3)} g`, right, y, tw);
   ctx.direction = 'rtl';
   y += pt(12) * 1.1;
   line([`رقم ${moveCode(m)}`, m.pieces ? `العدد ${m.pieces}` : null].filter(Boolean).join(' · '), 7, 800, 1.25);
