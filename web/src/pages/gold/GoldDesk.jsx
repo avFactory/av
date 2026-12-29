@@ -228,9 +228,9 @@ function PartyView({ id, onPrintCfg }) {
           <table className="table align-middle mb-0 gd-table">
             <thead><tr><th>الرقم</th><th>التاريخ</th><th className="num">عليه</th><th className="num">له</th><th className="num">الرصيد</th><th>العيار</th><th>المهنة</th><th>القطع</th><th>الأحجار</th><th>ملاحظة</th><th>بواسطة</th><th /></tr></thead>
             <tbody>
-              {from && <tr className="gd-open"><td colSpan={4}>الرصيد السابق (قبل {from})</td><td className="num"><b>{fmtW(st.opening)}</b></td><td colSpan={7} /></tr>}
               {!st.moves.length && <tr><td colSpan={12} className="text-center text-body-secondary py-4">لا حركات في هذه الفترة</td></tr>}
-              {st.moves.map((m) => (
+              {/* الأحدث أولاً (الرصيد الجاري محسوب بالترتيب الزمني) */}
+              {[...st.moves].reverse().map((m) => (
                 <tr key={m.id} className={m.voided_at ? 'gd-void' : m.dir === 'opening' || m.dir === 'adjust' ? 'gd-adj' : ''}>
                   <td dir="ltr" className="text-nowrap">{m.no}</td>
                   <td className="text-nowrap small">{fmtDT(m.created_at)}</td>
@@ -249,6 +249,7 @@ function PartyView({ id, onPrintCfg }) {
                   </td>
                 </tr>
               ))}
+            {from && <tr className="gd-open"><td colSpan={4}>الرصيد السابق (قبل {from})</td><td className="num"><b>{fmtW(st.opening)}</b></td><td colSpan={7} /></tr>}
             </tbody>
             <tfoot><tr><th colSpan={2}>الإجمالي</th><th className="num">{fmtW(st.totals.out)}</th><th className="num">{fmtW(st.totals.in)}</th><th className="num">{fmtW(st.closing)}</th><th colSpan={7} className="small text-body-secondary fw-normal">العجز الطبيعي للمستلم في الفترة: {g(st.totals.normal)}</th></tr></tfoot>
           </table>
