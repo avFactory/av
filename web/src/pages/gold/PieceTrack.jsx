@@ -3,7 +3,7 @@ import { fmtW } from '../../format.js';
 import { useAuth } from '../../auth.jsx';
 import { Card, LinkBtn, Badge } from '../../ui.jsx';
 import { moveCode } from '../../goldLabel.js';
-import { detailsText } from './Stones.jsx';
+import { detailsText, karatLabel } from './Stones.jsx';
 
 const when = (d) => new Date(d).toLocaleString('ar-SA-u-nu-latn', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const stones = (m) => [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألماس', 'ct'], ['pearl_g', 'لؤلؤ', 'g'], ['stone_g', 'حجر', 'g']]
@@ -29,7 +29,7 @@ export default function PieceTrack({ t }) {
             <span className="pt-dot">{m.dir === 'out' ? '📤' : '📥'}</span>
             <div>
               <b>{m.dir === 'out' ? 'تسليم إلى' : 'استلام من'} {m.party_name}</b>{m.task ? <span className="pt-task">{m.task}</span> : null}
-              <div className="small"><b dir="ltr">{fmtW(m.weight)} g</b>{m.karat ? ` · عيار ${m.karat}` : ''}{stones(m) ? ` · ${stones(m)}` : ''}{m.details ? ` · ${detailsText(m.details)}` : ''}</div>
+              <div className="small"><b dir="ltr">{fmtW(m.weight)} g</b>{m.karat ? ` · عيار ${karatLabel(m)}` : ''}{stones(m) ? ` · ${stones(m)}` : ''}{m.details ? ` · ${detailsText(m.details)}` : ''}</div>
               <div className="small text-body-secondary">{when(m.created_at)} · {m.by_name || ''}{m.voided_at ? ` · ملغاة: ${m.void_reason || ''}` : ''}</div>
             </div>
           </li>

@@ -1354,7 +1354,7 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .gd-total small { font-weight: 600; font-size: .78rem; color: var(--muted, #6e6b66); }
 .gd-total b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 .gd-total .gd-total-parts { font-weight: 500; }
-.gd-form-grid { display: grid; grid-template-columns: minmax(180px, 1.1fr) auto 1.6fr; gap: 12px 16px; align-items: start; }
+.gd-form-grid { display: grid; grid-template-columns: minmax(340px, 1.3fr) auto 1.6fr; gap: 12px 16px; align-items: start; }
 .gd-form-grid .gd-note { grid-column: span 2; }
 .gd-stones { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .gd-form .weight-big { font-size: 2rem; min-height: 64px; font-weight: 800; text-align: center; }
@@ -1450,3 +1450,16 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .pt-steps li.in b:first-child { color: #15803d; }
 .pt-dot { font-size: 1.2rem; }
 .pt-task { margin-inline-start: 8px; font-size: .75rem; background: #f4ecdc; border-radius: 10px; padding: 1px 8px; }
+
+/* العيار بجانب الوزن، وعيارات إضافية */
+.gd-kw { display: flex; gap: 8px; align-items: stretch; }
+.gd-kw > input, .gd-kw > .weight-big { flex: 1; min-width: 0; }
+.gd-ksel { width: auto; min-width: 110px; font-weight: 700; }
+.gd-ksel.big { font-size: 1.15rem; min-width: 130px; }
+.gd-more-k { display: flex; flex-direction: column; gap: 6px; align-self: end; }
+.gd-kw.sm { align-items: center; }
+.gd-kw.sm input { height: 40px; }
+.gd-add-k { align-self: flex-start; background: none; border: 1px dashed #c9a96a; color: #8a6a2a; border-radius: 8px; padding: 4px 12px; font-size: .85rem; font-weight: 700; }
+.gd-add-k:hover { background: #f8efdc; }
+.gd-kw > input.weight { flex: 1 1 auto; width: auto; min-width: 120px; }
+.gd-ksel.big { height: auto; align-self: stretch; }

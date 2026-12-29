@@ -73,7 +73,7 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   const used = pt(7.5) * 1.2 + pt(12) * 1.1 + pt(7) * 1.25 + small.length * pt(6.2) * 1.22;
   const withDate = used + pt(5.5) <= H - 2 * pad;
   let y = pad + Math.max(0, (H - 2 * pad - used - (withDate ? pt(5.5) : 0)) / 2);
-  line([`${m.dir === 'in' ? 'من' : m.dir === 'out' ? 'إلى' : ''} ${m.party_name || ''}`.trim(), m.karat ? `عيار ${m.karat}` : null].filter(Boolean).join(' · '), 7.5, 700);
+  line([`${m.dir === 'in' ? 'من' : m.dir === 'out' ? 'إلى' : ''} ${m.party_name || ''}`.trim(), m.karat ? `عيار ${m.details?.karats?.length > 1 ? m.details.karats.map((k) => k.karat).join('+') : m.karat}` : null].filter(Boolean).join(' · '), 7.5, 700);
   // الوزن بخط كبير
   ctx.font = `800 ${pt(12)}px ${FONT}`;
   ctx.direction = 'ltr';

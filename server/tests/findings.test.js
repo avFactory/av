@@ -1442,6 +1442,13 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const dt = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', details: { pearl: { cm: '40', g1: '12.5', n: '20', g2: '3.25' }, diamonds: [{ shape: 'round', size: '2.0', n: '10', ct: '0.3' }, { shape: 'heart', size: '5×5', n: '1', ct: '0.52' }] } })).data.move;
   assert.deepEqual([dt.pearl_g, dt.diamond_ct, dt.details.diamonds.length, dt.details.pearl.cm], [15.75, 0.82, 2, 40]);
   assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: { diamonds: [{ lot_id: 999999, shape: 'راوند', size: '1', ct: '1' }] } })).status, 400, 'صنف غير موجود في المخزون');
+  // أكثر من عيار في نفس الحركة: الوزن = المجموع، والتفصيل في details.karats
+  {
+    const mk = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '99', karats: [{ karat: 18, weight: '10' }, { karat: 21, weight: '2.5' }] })).data.move;
+    assert.deepEqual([mk.weight, mk.karat, mk.details.karats], [12.5, 18, [{ karat: 18, weight: 10 }, { karat: 21, weight: 2.5 }]]);
+    assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', karats: [{ karat: 18, weight: '1' }, { karat: 19, weight: '1' }] })).status, 400);
+    await call('POST', `/gold-desk/moves/${mk.id}/void`, { reason: 'تجربة' });
+  }
   // QR القطعة: GD-رقم القطعة (وبتخطيط لوحة المفاتيح العربي) + تتبع المراحل
   {
     const o1 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', pieces: 2, note: 'عقود الملاذ الجديدة للمعرض' })).data.move;
@@ -1493,7 +1500,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;

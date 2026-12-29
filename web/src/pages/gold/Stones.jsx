@@ -52,10 +52,14 @@ export function stonesPayload(v) {
   };
 }
 
+/** العيار نصاً: «18» أو «18+21» عند أكثر من عيار في نفس الحركة */
+export const karatLabel = (m) => (m?.details?.karats?.length > 1 ? m.details.karats.map((k) => k.karat).join('+') : m?.karat || '');
+
 /** تفاصيل الأحجار نصاً (للكشف والنافذة) */
 export function detailsText(d) {
   if (!d) return '';
   const out = [];
+  if (d.karats?.length > 1) out.push(d.karats.map((k) => `عيار ${k.karat}: ${Number(k.weight).toFixed(3)}g`).join(' + '));
   if (d.pearl) {
     const p = d.pearl;
     if (p.cm || p.g1) out.push(`لؤلؤ خيط ${p.cm ? `${p.cm} سم` : ''}${p.g1 ? ` ${p.g1}g` : ''}`.trim());

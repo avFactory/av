@@ -8,9 +8,9 @@ import { fmtW, fmtMoney, fmtDT } from '../../format.js';
 import { printGoldLabels, loadLabelCfg, saveLabelCfg, drawGoldLabel, moveCode } from '../../goldLabel.js';
 import { zebraPrinters } from '../../zebra.js';
 import { nameEn } from '../../translit.js';
-import { StonesBox, emptyStones, stonesFromMove, stonesPayload, pearlG, diamondCt, detailsText } from './Stones.jsx';
+import { StonesBox, emptyStones, stonesFromMove, stonesPayload, pearlG, diamondCt, detailsText, karatLabel } from './Stones.jsx';
 
-const KARATS = [18, 21, 22, 24];
+const KARATS = [18, 21, 24];
 const KIND = { worker: 'عامل', machine: 'مكينة' };
 /** الأحجار مع الحركة: [المفتاح، الاسم، الوحدة] */
 const STONES = [['zircon_g', 'زركون', 'جم'], ['stone_g', 'حجر', 'جم'], ['pearl_g', 'لؤلؤ', 'جم'], ['diamond_ct', 'ألماس', 'قيراط']];
@@ -203,7 +203,7 @@ function PartyView({ id, onPrintCfg }) {
 
       {last && (
         <div className={`gd-last ${last.dir}`}>
-          <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(last.weight)}</b>{last.karat ? ` · عيار ${last.karat}` : ''} — رقم <b dir="ltr">{moveCode(last)}</b></div>
+          <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(last.weight)}</b>{last.karat ? ` · عيار ${karatLabel(last)}` : ''} — رقم <b dir="ltr">{moveCode(last)}</b></div>
           <div className="hrow gap">
             <Btn size="sm" onClick={() => print(last)}>🖨 طباعة الباركود</Btn>
             {canVoid(last) && <Btn size="sm" kind="ghost" onClick={() => setVoidM(last)}>إلغاء</Btn>}
@@ -232,7 +232,7 @@ function PartyView({ id, onPrintCfg }) {
                   <td className="num out">{m.dir === 'out' ? fmtW(m.weight) : m.dir !== 'in' && m.weight > 0 ? fmtW(m.weight) : ''}</td>
                   <td className="num in">{m.dir === 'in' ? fmtW(m.weight) : m.dir !== 'out' && m.weight < 0 ? fmtW(-m.weight) : ''}</td>
                   <td className="num"><b>{m.balance == null ? '—' : fmtW(m.balance)}</b></td>
-                  <td>{m.karat || ''}</td>
+                  <td>{karatLabel(m)}</td>
                   <td>{m.task || (m.dir === 'opening' ? 'رصيد افتتاحي' : m.dir === 'adjust' ? 'تسوية جرد' : '')}</td>
                   <td>{m.pieces ?? ''}</td>
                   <td className="small">{stonesText(m)}{m.details && <div className="text-body-secondary">{detailsText(m.details)}</div>}</td>
@@ -264,9 +264,23 @@ function PartyView({ id, onPrintCfg }) {
   );
 }
 
+function KaratSelect({ value, onChange, big }) {
+  const opts = KARATS.includes(Number(value)) || !value ? KARATS : [...KARATS, Number(value)];
+  return (
+    <select className={`form-select gd-ksel ${big ? 'big' : ''}`} value={value} onChange={(e) => onChange(e.target.value)} title="العيار">
+      {opts.map((k) => <option key={k} value={k}>عيار {k}</option>)}
+    </select>
+  );
+}
+
 function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [weight, setWeight] = useState(prefill.weight || '');
-  const [karat, setKarat] = useState(() => prefill.karat || pref('gd_karat', '18'));
+  const [karat, setKarat] = useState(() => prefill.karat || '18');
+  // عيارات إضافية في نفس الحركة: [{ karat, weight }]
+  const [extra, setExtra] = useState([]);
+  const setX = (i, patch) => setExtra((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const extraW = extra.reduce((a, x) => a + (Number(x.weight) || 0), 0);
+  const gold = Math.round(((Number(weight) || 0) + extraW) * 1000) / 1000;
   const [task, setTask] = useState(party.task_name || '');
   const [pieces, setPieces] = useState('');
   const [note, setNote] = useState(prefill.note || '');
@@ -298,7 +312,9 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       if (dir === 'in' && !(m.dir === 'out' && m.party_id === party.id)) toast(m.dir === 'out' ? `انتبه: هذا الباركود مسلّم إلى ${m.party_name} وليس ${party.name}` : `انتبه: هذا الباركود مستلم من ${m.party_name} ولم يُسلَّم لـ ${party.name}`, 'bad');
       if (dir === 'out' && m.dir === 'out') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
       setRefMove(m); setCode('');
-      setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat));
+      const ks = m.details?.karats;
+      if (ks?.length > 1) { setWeight(String(ks[0].weight)); setKarat(String(ks[0].karat)); setExtra(ks.slice(1).map((k) => ({ karat: String(k.karat), weight: String(k.weight) }))); }
+      else { setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat)); setExtra([]); }
       if (dir === 'in' && m.task && party.kind === 'worker' && m.party_id === party.id) setTask(m.task);
       setPieces(m.pieces ? String(m.pieces) : '');
       setSt(stonesFromMove(m));
@@ -310,20 +326,21 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
     if (!(Number(weight) > 0)) { ref.current?.focus(); return; }
     setTrOpen(false);
     run(async () => {
-      setPref('gd_karat', karat);
       saveLabelCfg({ ...loadLabelCfg(), [autoKey]: auto });
-      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, task: task || null, pieces,
+      const more = extra.filter((x) => Number(x.weight) > 0);
+      const karats = more.length ? [{ karat, weight }, ...more] : undefined;
+      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, karats, task: task || null, pieces,
         note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...stonesPayload(st) });
-      setWeight(''); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
+      setWeight(''); setExtra([]); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
       (dir === 'in' ? codeRef : ref).current?.focus();
       onSaved(r);
     }, to ? `تم الاستلام والتحويل إلى ${to.name}` : dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
   };
-  const diff = refMove && weight !== '' ? Math.round((Number(weight) - refMove.weight) * 1000) / 1000 : null;
+  const diff = refMove && weight !== '' ? Math.round((gold - refMove.weight) * 1000) / 1000 : null;
   const targets = (all || []).filter((x) => x.active && x.id !== party.id && (!trQ || x.name.includes(trQ.trim()) || nameEn(x).toLowerCase().includes(trQ.trim().toLowerCase()) || (x.code || '').includes(trQ.trim())));
-  const after = dir === 'out' ? party.balance + Number(weight || 0) : party.balance - Number(weight || 0);
+  const after = dir === 'out' ? party.balance + gold : party.balance - gold;
   // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
-  const parts = [['ذهب', Number(weight) || 0], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', pearlG(st)],
+  const parts = [['ذهب', gold], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', pearlG(st)],
     ['ألماس', diamondCt(st) * 0.2, diamondCt(st)]].filter(([, w]) => w > 0);
   const total = parts.reduce((a, [, w]) => a + w, 0);
   return (
@@ -354,12 +371,23 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
         </span>
       </div>
       <div className="gd-form-grid">
-        <Field label="الوزن (جرام)" className="gd-w">
-          <WeightInput big value={weight} onChange={setWeight} ref={ref} />
+        <Field label="العيار والوزن (جرام)" className="gd-w">
+          <div className="gd-kw">
+            <KaratSelect value={karat} onChange={setKarat} big />
+            <WeightInput big value={weight} onChange={setWeight} ref={ref} />
+          </div>
         </Field>
-        <Field label="العيار">
-          <div className="chips">{KARATS.map((k) => <button key={k} type="button" className={`chip ${String(karat) === String(k) ? 'on' : ''}`} onClick={() => setKarat(String(k))}>{k}</button>)}</div>
-        </Field>
+        <div className="gd-more-k">
+          {extra.map((x, i) => (
+            <div key={i} className="gd-kw sm">
+              <KaratSelect value={x.karat} onChange={(v) => setX(i, { karat: v })} />
+              <WeightInput value={x.weight} onChange={(v) => setX(i, { weight: v })} autoFocus />
+              <button type="button" className="btn-x" title="حذف" onClick={() => setExtra((xs) => xs.filter((_, j) => j !== i))}>×</button>
+            </div>
+          ))}
+          {extra.length > 0 && <div className="small text-body-secondary">مجموع الذهب: <b dir="ltr">{fmtW(gold)}</b></div>}
+          {extra.length < 5 && <button type="button" className="gd-add-k" onClick={() => setExtra((xs) => [...xs, { karat: karat === '21' ? '18' : '21', weight: '' }])}>+ إضافة عيار</button>}
+        </div>
         {party.kind === 'worker' && active.length > 0 && (
           <Field label="المهنة">
             <div className="chips">{active.map((t) => <button key={t.id} type="button" className={`chip ${task === t.name ? 'on' : ''}`} onClick={() => setTask(task === t.name ? '' : t.name)}>{t.name}</button>)}</div>
@@ -419,7 +447,7 @@ function MoveModal({ move, onClose, onOpen }) {
       {move.voided_at && <div className="alert alert-danger mb-0">هذه الحركة ملغاة: {move.void_reason}</div>}
       <div className="gd-scan">
         <div className="gd-scan-w">{g(move.weight)}</div>
-        <div>{move.dir === 'in' ? 'مستلم من' : 'مسلّم إلى'} <b>{move.party_name}</b>{move.karat ? ` · عيار ${move.karat}` : ''}{move.task ? ` · ${move.task}` : ''}</div>
+        <div>{move.dir === 'in' ? 'مستلم من' : 'مسلّم إلى'} <b>{move.party_name}</b>{move.karat ? ` · عيار ${karatLabel(move)}` : ''}{move.task ? ` · ${move.task}` : ''}</div>
         <div className="small text-body-secondary">{fmtDT(move.created_at)} · بواسطة {move.by_name || '—'}{move.pieces ? ` · ${move.pieces} قطعة` : ''}</div>
         {stonesText(move) && <div className="fw-semibold">{stonesText(move)}</div>}
         {move.details && <div className="small">{detailsText(move.details)}</div>}
@@ -555,7 +583,7 @@ function TodayModal({ open, onClose }) {
                 <td dir="ltr">{m.no}</td><td className="small">{new Date(m.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</td>
                 <td><Link to={`/gold/${m.party_id}`} className="link" onClick={onClose}>{m.party_name}</Link></td>
                 <td className="num out">{m.dir === 'out' ? fmtW(m.weight) : ''}</td><td className="num in">{m.dir === 'in' ? fmtW(m.weight) : ''}</td>
-                <td>{m.karat || ''}</td><td>{m.task || (m.dir === 'adjust' ? 'تسوية جرد' : m.dir === 'opening' ? 'افتتاحي' : '')}</td><td className="small">{m.note}</td><td className="small">{m.by_name}</td>
+                <td>{karatLabel(m)}</td><td>{m.task || (m.dir === 'adjust' ? 'تسوية جرد' : m.dir === 'opening' ? 'افتتاحي' : '')}</td><td className="small">{m.note}</td><td className="small">{m.by_name}</td>
               </tr>
             ))}</tbody>
           </table>

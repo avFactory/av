@@ -259,13 +259,24 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
   const partyId = int(b.party_id, 'العامل');
   const dir = oneOf(b.dir, ['out', 'in'], 'نوع الحركة');
   if (!has(req, dir === 'out' ? 'golddesk.out' : 'golddesk.in')) throw forbidden(dir === 'out' ? 'ليست لديك صلاحية تسليم الذهب للعامل' : 'ليست لديك صلاحية استلام الذهب من العامل');
-  const weight = W(b.weight, 'الوزن');
-  const karat = optKarat(b.karat);
+  // أكثر من عيار في نفس الحركة: الوزن = مجموع الأسطر، والعيار الرئيسي = الأول، والتفصيل في details.karats
+  let weight, karat, karats = null;
+  if (Array.isArray(b.karats) && b.karats.length > 1) {
+    if (b.karats.length > 6) throw bad('العيارات كثيرة');
+    karats = b.karats.map((x) => ({ karat: optKarat(x?.karat), weight: Number(W(x?.weight, `وزن عيار ${x?.karat ?? ''}`)) }));
+    if (karats.some((x) => !x.karat)) throw bad('حدد العيار لكل وزن');
+    weight = (Math.round(karats.reduce((a, x) => a + x.weight, 0) * 1000) / 1000).toFixed(3);
+    karat = karats[0].karat;
+  } else {
+    weight = W(b.weight, 'الوزن');
+    karat = optKarat(b.karat);
+  }
   const pieces = b.pieces === undefined || b.pieces === null || b.pieces === '' ? null : int(b.pieces, 'عدد القطع', { min: 0 });
   const note = str(b.note, 'ملاحظة', { max: 500 });
   // الأحجار (اختيارية): زركون/حجر/لؤلؤ بالجرام، ألماس بالقيراط
   // التفاصيل: اللؤلؤ (خيط/حبات) وأصناف الألماس؛ إن وُجدت فهي مصدر المجموع
-  const details = stoneDetails(b.details);
+  let details = stoneDetails(b.details);
+  if (karats) details = { ...(details || {}), karats };
   if (details?.pearl) b.pearl_g = (details.pearl.g1 || 0) + (details.pearl.g2 || 0) || b.pearl_g;
   if (details?.diamonds) b.diamond_ct = Math.round(details.diamonds.reduce((a, x) => a + (x.ct || 0), 0) * 1000) / 1000 || b.diamond_ct;
   const stones = [optW(b.zircon_g, 'وزن الزركون'), optW(b.stone_g, 'وزن الحجر'), optW(b.pearl_g, 'وزن اللؤلؤ'), optW(b.diamond_ct, 'قيراط الألماس')].map((v) => (v !== null && Number(v) === 0 ? null : v));
