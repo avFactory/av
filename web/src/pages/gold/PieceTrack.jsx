@@ -1,23 +1,57 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { api } from '../../api.js';
 import { fmtW } from '../../format.js';
 import { useAuth } from '../../auth.jsx';
-import { Card, LinkBtn, Badge } from '../../ui.jsx';
+import { Card, LinkBtn, Badge, useToast } from '../../ui.jsx';
 import { moveCode } from '../../goldLabel.js';
 import { detailsText, karatLabel, shapeName } from './Stones.jsx';
 
 const full = (d) => new Date(d).toLocaleString('ar-SA-u-nu-latn', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const days = (a, b) => { const h = (new Date(b) - new Date(a)) / 36e5; return h < 24 ? `${Math.max(0, Math.round(h))} ساعة` : `${Math.round(h / 24)} يوم`; };
-const r3 = (v) => Math.round(v * 1000) / 1000;
-const signed = (v) => (v > 0 ? `+${fmtW(v)}` : v < 0 ? `−${fmtW(-v)}` : '0.000');
+
+export const STAGES = [['made', 'تم التصنيع'], ['checked', 'تم التشييك'], ['ready', 'جاهز للاستلام']];
+export const stageName = (k) => STAGES.find(([x]) => x === k)?.[1] || '';
+
+/** مرحلة القطعة: قائمة منسدلة، ويُسجَّل اسم من غيّرها والتاريخ */
+function StageBox({ t, onStage }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const [list, setList] = useState(t.stages || []);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setList(t.stages || []), [t]);
+  const cur = list[0];
+  const change = async (stage) => {
+    if (!stage || stage === cur?.stage) return;
+    setBusy(true);
+    try {
+      const g = await api.post(`/gold-desk/lots/${t.lot}/stage`, { stage });
+      setList((l) => [g, ...l]); toast(`تم: ${stageName(stage)}`); onStage?.();
+    } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pi-sec">
+      <h6>مرحلة القطعة</h6>
+      <select className={`form-select pi-stage ${cur ? `s-${cur.stage}` : ''}`} value={cur?.stage || ''} disabled={busy || !can('golddesk.out', 'golddesk.in')} onChange={(e) => change(e.target.value)}>
+        <option value="">— اختر المرحلة —</option>
+        {STAGES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      {cur && <div className="pi-stage-by">عدّلها <b>{cur.by_name || '—'}</b> · {full(cur.created_at)}</div>}
+      {list.length > 1 && (
+        <ul className="pi-stage-log">
+          {list.slice(1).map((g) => <li key={g.id}>{stageName(g.stage)} — {g.by_name || '—'} · {full(g.created_at)}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** بيانات القطعة: الحالة الآن، الأوزان، العيارات، الأحجار بالتفصيل، والفرق منذ أول تسليم */
-function PieceInfo({ t, live }) {
+function PieceInfo({ t, live, onStage }) {
   const first = live[0], last = t.last || first;
   if (!last) return null;
   const d = last.details || {};
   const gross = (m) => m.gross ?? m.weight;
-  const dG = r3(gross(last) - gross(first)), dGold = r3(last.weight - first.weight);
-  const ks = d.karats?.length > 1 ? d.karats : last.karat ? [{ karat: last.karat, weight: last.weight }] : [];
   const p = d.pearl;
   const parties = [...new Set(live.map((m) => m.party_name))];
   const row = (k, v, cls = '') => (v === null || v === undefined || v === '' ? null : <div className={`pi-row ${cls}`}><span>{k}</span><b>{v}</b></div>);
@@ -38,14 +72,7 @@ function PieceInfo({ t, live }) {
         {row('عدد المراحل', `${live.length} حركة · ${parties.length} ${parties.length === 1 ? 'جهة' : 'جهات'}`)}
         {row('مرّت على', parties.join('، '))}
       </div>
-      <div className="pi-sec">
-        <h6>الأوزان</h6>
-        {row('الإجمالي عند أول تسليم', <span dir="ltr">{fmtW(gross(first))} g</span>)}
-        {row('الإجمالي الآن', <span dir="ltr">{fmtW(gross(last))} g</span>)}
-        {row('فرق الإجمالي', <span dir="ltr">{signed(dG)} g</span>, dG < 0 ? 'bad' : dG > 0 ? 'ok' : '')}
-        {row('فرق الذهب', <span dir="ltr">{signed(dGold)} g</span>, dGold < 0 ? 'bad' : dGold > 0 ? 'ok' : '')}
-        {ks.map((k) => row(`ذهب عيار ${k.karat}`, <span dir="ltr">{fmtW(k.weight)} g</span>))}
-      </div>
+      <StageBox t={t} onStage={onStage} />
       {(Number(last.zircon_g) > 0 || Number(last.stone_g) > 0 || Number(last.pearl_g) > 0 || Number(last.diamond_ct) > 0) && (
         <div className="pi-sec">
           <h6>الأحجار</h6>
@@ -73,7 +100,7 @@ const stones = (m) => [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألما
   .filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u}`).join(' · ');
 
 /** تتبع قطعة الذهب برقمها: مراحلها بين العمال والمكائن، وعند من هي الآن */
-export default function PieceTrack({ t }) {
+export default function PieceTrack({ t, onStage }) {
   const { can } = useAuth();
   const code = moveCode({ lot: t.lot });
   const live = t.moves.filter((m) => !m.voided_at);
@@ -97,7 +124,7 @@ export default function PieceTrack({ t }) {
         ))}
       </ol>
       </div>
-      <PieceInfo t={t} live={live} />
+      <PieceInfo t={t} live={live} onStage={onStage} />
       </div>
       <div className="hrow gap wrap mt">
         {t.holder && can('golddesk.in') && <LinkBtn kind="ok" to={`/gold/${t.holder.id}?${new URLSearchParams({ dir: 'in', ref: code })}`}>استلامها من {t.holder.name}</LinkBtn>}

@@ -4,7 +4,7 @@ import { fmtW, fmtDT } from '../../format.js';
 import { useScanner } from '../../useScanner.js';
 import { Page, ScanInput, Table, Loader, ErrorBox, useFetch, useToast, Btn } from '../../ui.jsx';
 import { moveCode } from '../../goldLabel.js';
-import PieceTrack from './PieceTrack.jsx';
+import PieceTrack, { stageName } from './PieceTrack.jsx';
 import { karatLabel } from './Stones.jsx';
 
 const STONES = [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألماس', 'ct'], ['pearl_g', 'لؤلؤ', 'g'], ['stone_g', 'حجر', 'g']];
@@ -40,7 +40,7 @@ export default function Pieces() {
       {track && (
         <div className="pc-track">
           <button type="button" className="btn-x pc-close" title="إغلاق" onClick={() => setTrack(null)}>×</button>
-          <PieceTrack t={track} />
+          <PieceTrack t={track} onStage={reload} />
         </div>
       )}
       <div className="pc-bar mt">
@@ -68,6 +68,7 @@ export default function Pieces() {
             ['الحالة', (r) => (r.dir === 'out'
               ? <span className="pc-st out">لدى {r.party_name}</span>
               : <span className="pc-st in">مستلمة من {r.party_name}</span>)],
+            ['مرحلة القطعة', (r) => (r.stage ? <span className={`pc-stage s-${r.stage}`}>{stageName(r.stage)}</span> : '—')],
             ['المهنة', (r) => r.task || '—'],
             ['الوزن الإجمالي', (r) => <b dir="ltr">{fmtW(r.gross)}</b>, { className: 'num' }],
             ['الذهب', (r) => <span dir="ltr">{fmtW(r.weight)}</span>, { className: 'num' }],

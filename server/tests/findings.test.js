@@ -1477,6 +1477,14 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     const t = (await call('GET', `/gold-desk/lots/${o1.lot}`)).data;
     assert.deepEqual(t.moves.map((m) => m.dir), ['out', 'in']);
     assert.equal(t.holder, null);
+    assert.equal(t.stage, null);
+    assert.equal((await call('POST', `/gold-desk/lots/${o1.lot}/stage`, { stage: 'x' })).status, 400);
+    await call('POST', `/gold-desk/lots/${o1.lot}/stage`, { stage: 'made' });
+    const sg = (await call('POST', `/gold-desk/lots/${o1.lot}/stage`, { stage: 'ready' })).data;
+    assert.equal(sg.stage, 'ready'); assert.ok(sg.by_name);
+    const t2 = (await call('GET', `/gold-desk/lots/${o1.lot}`)).data;
+    assert.deepEqual([t2.stage.stage, t2.stages.length], ['ready', 2]);
+    assert.equal((await call('GET', `/gold-desk/lots?status=all&q=${o1.lot}`)).data.rows[0].stage, 'ready');
     assert.equal((await call('GET', '/gold-desk/lots/999999')).status, 404);
     for (const m of [o1, i1]) await call('POST', `/gold-desk/moves/${m.id}/void`, { reason: 'تجربة' });
   }

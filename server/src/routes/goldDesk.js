@@ -373,6 +373,7 @@ r.get('/lots', USE, async (req, res) => {
       select lot, max(id) filter (where voided_at is null) last_id, min(id) filter (where voided_at is null) first_id, count(*) filter (where voided_at is null)::int as moves
       from gd_moves where lot is not null group by lot)
     select l.lot, l.moves, f.created_at as first_at, f.note, f.pieces,
+      (select g.stage from gd_lot_stages g where g.lot = l.lot order by g.id desc limit 1) as stage,
       m.id, m.dir, m.party_id, p.name as party_name, p.kind as party_kind, m.task, m.karat, m.details, m.weight::float, m.gross::float,
       m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float, m.created_at as last_at
     from l join gd_moves m on m.id = l.last_id join gd_moves f on f.id = l.first_id join gd_parties p on p.id = m.party_id
@@ -394,7 +395,22 @@ r.get('/lots/:lot', USE, async (req, res) => {
   if (!moves.length) throw notFound(`لا توجد قطعة بالرقم ${String(lot).padStart(6, '0')}`);
   const live = moves.filter((m) => !m.voided_at);
   const last = live[live.length - 1] || null;
-  res.json({ lot, moves, last, holder: last?.dir === 'out' ? { id: last.party_id, name: last.party_name, kind: last.party_kind } : null });
+  const stages = await many(`select g.id, g.stage, g.created_at, u.full_name as by_name from gd_lot_stages g left join users u on u.id=g.created_by
+    where g.lot=$1 order by g.id desc`, [lot]);
+  res.json({ lot, moves, last, holder: last?.dir === 'out' ? { id: last.party_id, name: last.party_name, kind: last.party_kind } : null, stage: stages[0] || null, stages });
+});
+
+/** تغيير مرحلة القطعة: يُسجَّل من غيّرها ومتى */
+r.post('/lots/:lot/stage', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
+  const lot = int(req.params.lot, 'رقم القطعة');
+  const stage = oneOf(req.body.stage, ['made', 'checked', 'ready'], 'المرحلة');
+  if (!(await one('select 1 from gd_moves where lot=$1 limit 1', [lot]))) throw notFound('القطعة غير موجودة');
+  const row = await tx(async (db) => {
+    const g = (await db.query('insert into gd_lot_stages(lot, stage, created_by) values ($1,$2,$3) returning id', [lot, stage, req.user.id])).rows[0];
+    await audit(db, req, 'golddesk.stage', 'gd_lot', lot, { stage });
+    return g;
+  });
+  res.json(await one(`select g.id, g.stage, g.created_at, u.full_name as by_name from gd_lot_stages g left join users u on u.id=g.created_by where g.id=$1`, [row.id]));
 });
 
 /** حركات يوم واحد لكل العمال */
@@ -589,13 +605,14 @@ r.post('/reset', requirePerm('golddesk.reset'), async (req, res) => {
   const out = await tx(async (db) => {
     await db.query('lock table gd_moves, gd_closings, gd_parties in exclusive mode');
     const rows = async (t) => (await db.query(`select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') j from ${t} x`)).rows[0].j;
-    const backup = { moves: await rows('gd_moves'), closings: await rows('gd_closings'), parties: await rows('gd_parties') };
+    const backup = { moves: await rows('gd_moves'), closings: await rows('gd_closings'), parties: await rows('gd_parties'), lot_stages: await rows('gd_lot_stages') };
     const r0 = (await db.query('insert into gd_resets(with_parties, moves, closings, parties, backup, created_by) values ($1,$2,$3,$4,$5,$6) returning id',
       [withParties, backup.moves.length, backup.closings.length, withParties ? backup.parties.length : 0, backup, req.user.id])).rows[0];
     // الحركات تشير للجرد وللحركات السابقة (ref_id)، فتُحذف معاً
     await db.query('update gd_moves set ref_id = null, closing_id = null');
     await db.query('delete from gd_moves');
     await db.query('delete from gd_closings');
+    await db.query('delete from gd_lot_stages');
     if (withParties) await db.query('delete from gd_parties');
     await db.query("select setval('gd_move_no', 10000, false), setval('gd_lot_no', 1, false)");
     await audit(db, req, 'golddesk.reset', 'gd_reset', r0.id, { moves: backup.moves.length, closings: backup.closings.length, with_parties: withParties });
