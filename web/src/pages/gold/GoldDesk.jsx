@@ -183,8 +183,8 @@ function PartyView({ id, onPrintCfg }) {
     if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
-  // التعديل: لمن سجّل الحركة فقط خلال 15 دقيقة
-  const canEditMove = (m) => !m.voided_at && !m.closing_id && (m.dir === 'in' || m.dir === 'out') && m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000;
+  // التعديل مثل الإلغاء: لمن سجّل الحركة خلال 15 دقيقة، أو للإدارة في أي وقت
+  const canEditMove = (m) => !m.voided_at && !m.closing_id && (m.dir === 'in' || m.dir === 'out') && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
   const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
 
   if (error) return <div className="page container-fluid"><ErrorBox error={error} /></div>;
@@ -320,7 +320,7 @@ function EditMoveModal({ move: m, tasks, onClose, onSaved }) {
   return (
     <Modal open title={`تعديل ${m.dir === 'in' ? 'الاستلام' : 'التسليم'} ${m.no} — ${m.party_name || ''}`} onClose={onClose}>
       <form onSubmit={save} className="gd-edit">
-        <p className="text-body-secondary small mb-2">متاح لك {left} دقيقة فقط من وقت التسجيل. العامل ورقم الباركود لا يتغيران — لتغييرهما ألغِ الحركة وسجّلها من جديد.</p>
+        <p className="text-body-secondary small mb-2">{left > 0 ? `متاح لصاحب الحركة ${left} دقيقة فقط من وقت التسجيل. ` : 'تعديل إداري — يُسجَّل في سجل العمليات بالقيم قبل وبعد. '}العامل ورقم الباركود لا يتغيران — لتغييرهما ألغِ الحركة وسجّلها من جديد.</p>
         <div className="gd-edit-lines">
           {lines.map((x, i) => (
             <div key={i} className="hrow gap mb-2">

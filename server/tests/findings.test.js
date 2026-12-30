@@ -1479,11 +1479,19 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
       assert.equal(ed.status, 200, JSON.stringify(ed.data));
       assert.deepEqual([ed.data.move.weight, ed.data.move.karat, ed.data.move.pieces, ed.data.move.note, ed.data.move.zircon_g, ed.data.move.lot], [6.5, 21, 3, 'بعد', 0.5, e.lot]);
       assert.equal(Math.round((ed.data.party.balance - b0) * 1000) / 1000, 6.5);
-      await pool.query("update gd_moves set created_at = now() - interval '16 minutes' where id=$1", [e.id]);
-      assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 403, 'بعد 15 دقيقة');
-      await pool.query("update gd_moves set created_at = now(), created_by = null where id=$1", [e.id]);
-      assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 403, 'ليس صاحبها');
-      await pool.query('update gd_moves set created_by = (select id from users where username=$2) where id=$1', [e.id, 'admin']);
+      await pool.query("update gd_moves set created_at = now() - interval '16 minutes', created_by = null where id=$1", [e.id]);
+      assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 200, 'الإدارة تعدّل في أي وقت');
+      const sup = await pool.query("select u.id from users u where u.username='demo_sup' or u.role_code='supervisor' limit 1");
+      if (sup.rows[0]) {
+        await pool.query("update users set password_hash=$2 where id=$1", [sup.rows[0].id, hashPassword('Sup#2026edit')]);
+        const un = (await pool.query('select username from users where id=$1', [sup.rows[0].id])).rows[0].username;
+        let ck = ''; const go = async (m2, p2, b2) => { const r = await fetch(base + '/api' + p2, { method: m2, headers: { cookie: ck, 'content-type': 'application/json' }, body: b2 ? JSON.stringify(b2) : undefined }); const sc = r.headers.get('set-cookie'); if (sc) ck = sc.split(';')[0]; return { status: r.status }; };
+        await go('POST', '/auth/login', { username: un, password: 'Sup#2026edit' });
+        await pool.query('update gd_moves set created_by=$2 where id=$1', [e.id, sup.rows[0].id]);
+        const st = (await go('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status;
+        assert.ok([403].includes(st), `المشرف بعد 15 دقيقة: ${st}`);
+      }
+      await pool.query('update gd_moves set created_at = now(), created_by = (select id from users where username=$2) where id=$1', [e.id, 'admin']);
       await call('POST', `/gold-desk/moves/${e.id}/void`, { reason: 'تجربة' });
       assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 409, 'ملغاة');
     }

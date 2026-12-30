@@ -372,16 +372,17 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
   res.json({ move, transfer, auto, party: await partyRow(pool, partyId) });
 });
 
-/** تعديل حركة تسليم/استلام: لصاحبها فقط خلال 15 دقيقة من تسجيلها (العامل والباركود لا يتغيران) */
-r.put('/moves/:id', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
+/** تعديل حركة تسليم/استلام: لصاحبها خلال 15 دقيقة، أو للإدارة (العامل والباركود لا يتغيران) */
+r.put('/moves/:id', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.void'), async (req, res) => {
   const id = int(req.params.id);
   const out = await tx(async (db) => {
     const m = (await db.query('select * from gd_moves where id=$1 for update', [id])).rows[0];
     if (!m) throw notFound('الحركة غير موجودة');
     if (m.voided_at) throw conflict('الحركة ملغاة');
     if (!['out', 'in'].includes(m.dir) || m.closing_id) throw conflict('هذه الحركة لا تُعدَّل');
-    if (m.created_by !== req.user.id) throw forbidden('التعديل متاح فقط للمشرف الذي سجّل الحركة');
-    if (Date.now() - new Date(m.created_at).getTime() > 15 * 60 * 1000) throw forbidden('انتهت مهلة التعديل (15 دقيقة) — ألغِ الحركة أو اطلب من الإدارة');
+    // مثل الإلغاء: صاحب الحركة خلال 15 دقيقة، أو من لديه صلاحية الإدارة (golddesk.void) في أي وقت
+    const own = m.created_by === req.user.id && Date.now() - new Date(m.created_at).getTime() <= 15 * 60 * 1000;
+    if (!own && !has(req, 'golddesk.void')) throw forbidden(m.created_by === req.user.id ? 'انتهت مهلة التعديل (15 دقيقة) — اطلب من الإدارة' : 'التعديل متاح لمن سجّل الحركة خلال 15 دقيقة، أو للإدارة');
     const b = { ...req.body };
     const f = parseMoveFields(b, { raw: !!m.details?.raw });
     // الألماس المربوط بالمخزون لا يُعدَّل هنا
