@@ -368,7 +368,7 @@ r.get('/lots', USE, async (req, res) => {
   const status = oneOf(req.query.status || 'open', ['open', 'done', 'all'], 'الحالة');
   const q = String(req.query.q || '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/^GD-?/i, '');
   const num = /^\d{1,9}$/.test(q) ? Number(q) : null;
-  const sort = oneOf(req.query.sort || 'asc', ['asc', 'desc', 'recent'], 'الترتيب');
+  const sort = oneOf(req.query.sort || 'desc', ['asc', 'desc', 'recent'], 'الترتيب');
   const rows = await many(`with l as (
       select lot, max(id) filter (where voided_at is null) last_id, min(id) filter (where voided_at is null) first_id, count(*) filter (where voided_at is null)::int as moves
       from gd_moves where lot is not null group by lot)

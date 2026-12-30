@@ -19,7 +19,7 @@ const FILTERS = [['open', 'عند العمال والمكائن'], ['done', 'م�
 export default function Pieces() {
   const [status, setStatus] = useState('open');
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState('asc');
+  const [sort, setSort] = useState('desc');
   const [track, setTrack] = useState(null);
   const toast = useToast();
   const { data, loading, error, reload } = useFetch(`/gold-desk/lots?${new URLSearchParams({ status, q: q.trim(), sort })}`);
@@ -48,8 +48,8 @@ export default function Pieces() {
           {FILTERS.map(([k, l]) => <button key={k} type="button" className={`chip ${status === k ? 'on' : ''}`} onClick={() => setStatus(k)}>{l}</button>)}
         </div>
         <select className="form-select pc-sort" value={sort} onChange={(e) => setSort(e.target.value)} title="الترتيب">
-          <option value="asc">بالرقم تصاعدي (000001 أولاً)</option>
           <option value="desc">بالرقم تنازلي (الأحدث رقماً أولاً)</option>
+          <option value="asc">بالرقم تصاعدي (000001 أولاً)</option>
           <option value="recent">آخر حركة أولاً</option>
         </select>
         <input className="form-control pc-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="بحث بالرقم أو اسم العامل أو الملاحظة" />
