@@ -56,16 +56,16 @@ export default function GoldStatementPrint() {
       </section>
       <div className="stmt-sum">
         <div><span>الرصيد السابق</span><b dir="ltr">{fmtW(st.opening)}</b><small>{from ? `قبل ${fmtDate(from)}` : 'بداية الحساب'}</small></div>
-        <div className="cre"><span>إجمالي عليه (تسليم)</span><b dir="ltr">{fmtW(st.totals.out)}</b><small>الوزن الإجمالي</small></div>
-        <div className="deb"><span>إجمالي له (استلام)</span><b dir="ltr">{fmtW(st.totals.in)}</b><small>الوزن الإجمالي</small></div>
+        <div className="cre"><span>إجمالي عليه (تسليم)</span><b dir="ltr">{fmtW(st.totals.out)}</b><small>ذهب فقط</small></div>
+        <div className="deb"><span>إجمالي له (استلام)</span><b dir="ltr">{fmtW(st.totals.in)}</b><small>ذهب فقط</small></div>
         <div><span>العجز الطبيعي للفترة</span><b dir="ltr">{fmtW(st.totals.normal)}</b><small>على الذهب فقط</small></div>
-        <div className="fin"><span>الرصيد الحالي</span><b dir="ltr">{fmtW(st.closing)}</b><small>جرام</small></div>
+        <div className="fin"><span>الرصيد الحالي</span><b dir="ltr">{fmtW(st.closing)}</b><small>جرام ذهب</small></div>
       </div>
       <table className="stmt-table gd-pt">
         <thead>
           <tr>
             <th>الرقم</th><th>رقم القطعة</th><th>التاريخ</th><th>الحركة</th>
-            <th className="n">عليه</th><th className="n">له</th><th className="n">الرصيد</th><th className="n">منها ذهب</th>
+            <th className="n">عليه</th><th className="n">له</th><th className="n">الرصيد</th><th className="n">مع الأحجار</th>
             <th>العيار</th><th>المهنة</th><th>القطع</th><th>الأحجار والتفاصيل</th><th>ملاحظة</th><th>بواسطة</th>
           </tr>
         </thead>
@@ -73,7 +73,7 @@ export default function GoldStatementPrint() {
           <tr className="gd-pt-open"><td colSpan={6}>الرصيد السابق</td><td className="n bal">{fmtW(st.opening)}</td><td colSpan={7} /></tr>
           {moves.map((m) => {
             const isOut = m.dir === 'out' || (m.dir !== 'in' && m.weight > 0);
-            const v = m.dir === 'out' || m.dir === 'in' ? gross(m) : Math.abs(m.weight);
+            const v = Math.abs(m.weight);
             return (
               <tr key={m.id}>
                 <td dir="ltr">{m.no}</td>
@@ -83,7 +83,7 @@ export default function GoldStatementPrint() {
                 <td className="n cre">{isOut ? w3(v) : ''}</td>
                 <td className="n deb">{!isOut ? w3(v) : ''}</td>
                 <td className="n bal">{fmtW(m.balance)}</td>
-                <td className="n">{(m.dir === 'out' || m.dir === 'in') && gross(m) !== m.weight ? fmtW(m.weight) : ''}</td>
+                <td className="n">{(m.dir === 'out' || m.dir === 'in') && gross(m) !== m.weight ? fmtW(gross(m)) : ''}</td>
                 <td>{karatLabel(m)}</td>
                 <td>{m.task || ''}</td>
                 <td>{m.pieces ?? ''}</td>
@@ -99,7 +99,7 @@ export default function GoldStatementPrint() {
         </tfoot>
       </table>
       <section className="sp-final">
-        <span>الرصيد الحالي لدى <b>{p.name}</b>: <b dir="ltr">{fmtW(st.closing)}</b> جم</span>
+        <span>رصيد الذهب الحالي لدى <b>{p.name}</b>: <b dir="ltr">{fmtW(st.closing)}</b> جم</span>
         {stonesLeft && <span>منها أحجار لديه: {stonesLeft}</span>}
         {voided > 0 && <span className="text-body-secondary">({voided} حركة ملغاة غير مدرجة)</span>}
       </section>
@@ -108,7 +108,7 @@ export default function GoldStatementPrint() {
         <div><span>توقيع المشرف</span></div>
         <div><span>اعتماد الإدارة</span></div>
       </section>
-      <footer className="sp-foot">عليه = ذهب سُلِّم له · له = ذهب استُلم منه · الأوزان إجمالية (الذهب + الأحجار؛ الألماس بالقيراط × 0.2) · العجز الطبيعي يُحسب على الذهب فقط</footer>
+      <footer className="sp-foot">عليه = ذهب سُلِّم له · له = ذهب استُلم منه · عليه / له / الرصيد بوزن الذهب فقط · «مع الأحجار» = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط × 0.2) · العجز الطبيعي على الذهب</footer>
     </div>
   );
 }

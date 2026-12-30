@@ -21,8 +21,8 @@ const CLOSE = requirePerm('golddesk.close');
 const IMPORT = requirePerm('golddesk.import');
 
 /** أثر الحركة على رصيد العامل */
-// الرصيد بالوزن الإجمالي (الذهب + الأحجار)، والعجز الطبيعي على الذهب فقط
-const DELTA = `(case m.dir when 'out' then m.gross when 'in' then -m.gross else m.gross end)`;
+// الرصيد والكشف بوزن الذهب فقط (الأحجار تُعرض لوحدها)، والعجز الطبيعي على الذهب
+const DELTA = `(case m.dir when 'out' then m.weight when 'in' then -m.weight else m.weight end)`;
 const TODAY = `(now() at time zone 'Asia/Riyadh')::date`;
 const LOCAL = (col) => `(${col} at time zone 'Asia/Riyadh')`;
 const KARATS = [18, 21, 22, 24];
@@ -145,8 +145,8 @@ r.get('/summary', USE, async (_req, res) => {
   const s = await one(`select
       coalesce(sum(${DELTA}) filter (where p.kind = 'worker'), 0)::float as workers,
       coalesce(sum(${DELTA}) filter (where p.kind = 'machine'), 0)::float as machines,
-      coalesce(sum(m.gross) filter (where m.dir = 'out' and ${LOCAL('m.created_at')}::date = ${TODAY}), 0)::float as today_out,
-      coalesce(sum(m.gross) filter (where m.dir = 'in' and ${LOCAL('m.created_at')}::date = ${TODAY}), 0)::float as today_in,
+      coalesce(sum(m.weight) filter (where m.dir = 'out' and ${LOCAL('m.created_at')}::date = ${TODAY}), 0)::float as today_out,
+      coalesce(sum(m.weight) filter (where m.dir = 'in' and ${LOCAL('m.created_at')}::date = ${TODAY}), 0)::float as today_in,
       count(*) filter (where m.dir in ('out', 'in') and ${LOCAL('m.created_at')}::date = ${TODAY})::int as today_count
     from gd_moves m join gd_parties p on p.id = m.party_id where m.voided_at is null`);
   res.json({ ...s, total: s.workers + s.machines, price: await gramPrice(pool) });
@@ -434,11 +434,11 @@ async function statement(db, id, from, to) {
   const stonesOut = Object.fromEntries(STONES.map((k) => [k, 0])), stonesIn = Object.fromEntries(STONES.map((k) => [k, 0]));
   for (const m of moves) {
     if (m.voided_at) { m.balance = null; continue; }
-    const d = m.dir === 'out' ? m.gross : m.dir === 'in' ? -m.gross : m.gross;
+    const d = m.dir === 'out' ? m.weight : m.dir === 'in' ? -m.weight : m.weight;
     bal = Math.round((bal + d) * 1000) / 1000;
     m.balance = bal;
-    if (m.dir === 'out') tot.out += m.gross;
-    else if (m.dir === 'in') { tot.in += m.gross; tot.normal += (m.weight * m.loss_pct) / 100; } else tot.adjust += m.gross;
+    if (m.dir === 'out') tot.out += m.weight;
+    else if (m.dir === 'in') { tot.in += m.weight; tot.normal += (m.weight * m.loss_pct) / 100; } else tot.adjust += m.weight;
     for (const k of STONES) if (m[k]) { if (m.dir === 'out') stonesOut[k] += m[k]; else if (m.dir === 'in') stonesIn[k] += m[k]; }
   }
   for (const k of Object.keys(tot)) tot[k] = Math.round(tot[k] * 1000) / 1000;
@@ -461,9 +461,9 @@ r.get('/parties/:id/statement.xlsx', USE, async (req, res) => {
   const from = dateArg(req.query.from, 'من'), to = dateArg(req.query.to, 'إلى');
   const s = await statement(pool, int(req.params.id), from, to);
   const fmt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', hour12: false }).replace(',', '');
-  const rows = s.moves.map((m) => ({ ...m, at: fmt(m.created_at), kind: DIRS[m.dir], o: m.dir === 'out' ? m.gross : m.dir !== 'in' && m.gross > 0 ? m.gross : '',
-    i: m.dir === 'in' ? m.gross : m.dir !== 'out' && m.gross < 0 ? -m.gross : '', gold: m.dir === 'out' || m.dir === 'in' ? m.weight : '', st: m.voided_at ? `ملغاة: ${m.void_reason || ''}` : '' }));
-  await sendXlsx(res, `كشف ${s.party.name}`, [['الرقم', 'no'], ['التاريخ', 'at'], ['الحركة', 'kind'], ['عليه (تسليم)', 'o'], ['له (استلام)', 'i'], ['الرصيد', 'balance'], ['منها ذهب (جم)', 'gold'],
+  const rows = s.moves.map((m) => ({ ...m, at: fmt(m.created_at), kind: DIRS[m.dir], o: m.dir === 'out' ? m.weight : m.dir !== 'in' && m.weight > 0 ? m.weight : '',
+    i: m.dir === 'in' ? m.weight : m.dir !== 'out' && m.weight < 0 ? -m.weight : '', gross: (m.dir === 'out' || m.dir === 'in') && m.gross !== m.weight ? m.gross : '', st: m.voided_at ? `ملغاة: ${m.void_reason || ''}` : '' }));
+  await sendXlsx(res, `كشف ${s.party.name}`, [['الرقم', 'no'], ['التاريخ', 'at'], ['الحركة', 'kind'], ['عليه ذهب (تسليم)', 'o'], ['له ذهب (استلام)', 'i'], ['الرصيد (ذهب)', 'balance'], ['الوزن مع الأحجار', 'gross'],
     ['العيار', 'karat'], ['المهنة', 'task'], ['عدد القطع', 'pieces'], ['زركون (جم)', 'zircon_g'], ['حجر (جم)', 'stone_g'], ['لؤلؤ (جم)', 'pearl_g'], ['ألماس (قيراط)', 'diamond_ct'], ['ملاحظة', 'note'], ['بواسطة', 'by_name'], ['الحالة', 'st']], rows, `gold-statement-${s.party.id}.xlsx`, {
     downloadName: `كشف-${s.party.name}.xlsx`,
     info: [['العامل', s.party.name], ['الفترة', `${from || 'البداية'} — ${to || 'اليوم'}`], ['الرصيد السابق', s.opening], ['إجمالي عليه', s.totals.out], ['إجمالي له', s.totals.in],

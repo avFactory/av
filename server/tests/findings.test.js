@@ -1442,17 +1442,16 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const dt = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '3', details: { pearl: { cm: '40', g1: '12.5', n: '20', g2: '3.25' }, diamonds: [{ shape: 'round', size: '2.0', n: '10', ct: '0.3' }, { shape: 'heart', size: '5×5', n: '1', ct: '0.52' }] } })).data.move;
   assert.deepEqual([dt.pearl_g, dt.diamond_ct, dt.details.diamonds.length, dt.details.pearl.cm], [15.75, 0.82, 2, 40]);
   assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1', details: { diamonds: [{ lot_id: 999999, shape: 'راوند', size: '1', ct: '1' }] } })).status, 400, 'صنف غير موجود في المخزون');
-  // الوزن الإجمالي (ذهب + أحجار) يُسجَّل على العامل، والفرق عند الاستلام في الذهب فقط
+  // الرصيد والكشف بوزن الذهب فقط؛ الوزن الإجمالي (ذهب + أحجار) يُحفظ للعرض
   {
     const b0 = (await call('GET', '/gold-desk/parties')).data.find((x) => x.id === p.id).balance;
     const go = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '10', zircon_g: '2', diamond_ct: '1' })).data;
     assert.equal(go.move.gross, 12.2);
-    assert.equal(Math.round((go.party.balance - b0) * 1000) / 1000, 12.2);
+    assert.equal(Math.round((go.party.balance - b0) * 1000) / 1000, 10, 'الرصيد ذهب فقط');
     const gi = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '9.9', zircon_g: '2', diamond_ct: '1', ref_id: go.move.id })).data;
-    assert.equal(gi.move.gross, 12.1);
-    assert.equal(Math.round((gi.party.balance - b0) * 1000) / 1000, 0.1, 'الفرق = نقص الذهب فقط');
+    assert.equal(Math.round((gi.party.balance - b0) * 1000) / 1000, 0.1);
     const stt = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-    assert.equal(Math.round((stt.moves.find((m) => m.id === go.move.id).balance - stt.moves.find((m) => m.id === gi.move.id).balance) * 1000) / 1000, 12.1);
+    assert.equal(Math.round((stt.moves.find((m) => m.id === go.move.id).balance - stt.moves.find((m) => m.id === gi.move.id).balance) * 1000) / 1000, 9.9);
     for (const m of [gi.move, go.move]) await call('POST', `/gold-desk/moves/${m.id}/void`, { reason: 'تجربة' });
   }
   // أكثر من عيار في نفس الحركة: الوزن = المجموع، والتفصيل في details.karats
