@@ -1477,3 +1477,4 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .pc-st.out { background: #fff1dc; color: #a2560c; }
 .pc-st.in { background: #e3f4e8; color: #17703a; }
 tr.pc-old td { background: #fff5f3 !important; }
+.gd-total-sub { display: block; font-size: .72rem; opacity: .75; margin-top: 2px; }

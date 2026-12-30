@@ -286,11 +286,16 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [extra, setExtra] = useState([]);
   const setX = (i, patch) => setExtra((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const extraW = extra.reduce((a, x) => a + (Number(x.weight) || 0), 0);
-  const gold = Math.round(((Number(weight) || 0) + extraW) * 1000) / 1000;
   const [task, setTask] = useState(party.task_name || '');
   const [pieces, setPieces] = useState('');
   const [note, setNote] = useState(prefill.note || '');
   const [st, setSt] = useState(() => ({ ...emptyStones(), zircon_g: prefill.zircon_g || '', stone_g: prefill.stone_g || '', diaTotal: prefill.diamond_ct || '', pearl: { ...emptyStones().pearl, g2: prefill.pearl_g || '' } }));
+  // المشرف يكتب الوزن الإجمالي من الميزان؛ السبائك (العيارات الإضافية) والأحجار تُخصم منه فيبقى وزن الذهب
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const total = Number(weight) || 0;
+  const stonesW = r3((Number(st.zircon_g) || 0) + (Number(st.stone_g) || 0) + pearlG(st) + r3(diamondCt(st) * 0.2));
+  const mainGold = r3(total - extraW - stonesW);
+  const gold = r3(mainGold + extraW);
   const autoKey = dir === 'in' ? 'auto' : 'autoOut';
   const [auto, setAuto] = useState(() => loadLabelCfg()[autoKey] !== false);
   const [run, busy] = useAction();
@@ -320,8 +325,9 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       if (dir === 'out' && m.dir === 'out') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
       setRefMove(m); setCode('');
       const ks = m.details?.karats;
-      if (ks?.length > 1) { setWeight(String(ks[0].weight)); setKarat(String(ks[0].karat)); setExtra(ks.slice(1).map((k) => ({ karat: String(k.karat), weight: String(k.weight) }))); }
-      else { setWeight(String(m.weight)); if (m.karat) setKarat(String(m.karat)); setExtra([]); }
+      setWeight(String(m.gross ?? m.weight));
+      if (ks?.length > 1) { setKarat(String(ks[0].karat)); setExtra(ks.slice(1).map((k) => ({ karat: String(k.karat), weight: String(k.weight) }))); }
+      else { if (m.karat) setKarat(String(m.karat)); setExtra([]); }
       if (dir === 'in' && m.task && party.kind === 'worker' && m.party_id === party.id) setTask(m.task);
       setPieces(m.pieces ? String(m.pieces) : '');
       setSt(stonesFromMove(m));
@@ -330,13 +336,17 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   };
   const submit = (e, to = null) => {
     e?.preventDefault();
-    if (!(Number(weight) > 0)) { ref.current?.focus(); return; }
+    if (!(total > 0)) { ref.current?.focus(); return; }
+    if (mainGold < 0) { toast('السبائك والأحجار أكثر من الوزن الإجمالي — راجع الأوزان', 'bad'); ref.current?.focus(); return; }
     setTrOpen(false);
     run(async () => {
       saveLabelCfg({ ...loadLabelCfg(), [autoKey]: auto });
       const more = extra.filter((x) => Number(x.weight) > 0);
-      const karats = more.length ? [{ karat, weight }, ...more] : undefined;
-      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight, karat: karat || null, karats, task: task || null, pieces,
+      const lines = [...(mainGold > 0 ? [{ karat, weight: mainGold.toFixed(3) }] : []), ...more];
+      if (!lines.length) throw new Error('لا يوجد وزن ذهب بعد خصم الأحجار');
+      const one = lines.length === 1 ? lines[0] : null;
+      const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight: one ? one.weight : gold.toFixed(3), karat: (one || lines[0]).karat || null,
+        karats: one ? undefined : lines, task: task || null, pieces,
         note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...stonesPayload(st) });
       setWeight(''); setExtra([]); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
       (dir === 'in' ? codeRef : ref).current?.focus();
@@ -347,9 +357,6 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const targets = (all || []).filter((x) => x.active && x.id !== party.id && (!trQ || x.name.includes(trQ.trim()) || nameEn(x).toLowerCase().includes(trQ.trim().toLowerCase()) || (x.code || '').includes(trQ.trim())));
 
   // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
-  const parts = [['ذهب', gold], ['زركون', Number(st.zircon_g) || 0], ['حجر', Number(st.stone_g) || 0], ['لؤلؤ', pearlG(st)],
-    ['ألماس', diamondCt(st) * 0.2, diamondCt(st)]].filter(([, w]) => w > 0);
-  const total = parts.reduce((a, [, w]) => a + w, 0);
   // يُسجَّل على العامل الوزن الإجمالي (الذهب + الأحجار)
   const after = dir === 'out' ? party.balance + total : party.balance - total;
   return (
@@ -379,12 +386,13 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
           </span>
         )}
         <span className="gd-total">
-          <small>{dir === 'out' ? 'الوزن الإجمالي المسلّم للعامل' : 'الوزن الإجمالي المستلم من العامل'}</small>
-          <b>{g(total)}</b>
+          <small>وزن الذهب{extra.length ? ` عيار ${karat}` : ''}</small>
+          <b className={mainGold < 0 ? 'text-danger' : ''}>{g(mainGold)}</b>
+          {(extraW > 0 || stonesW > 0) && <small className="gd-total-sub">من {fmtW(total)}{extraW > 0 ? ` − سبائك ${fmtW(extraW)}` : ''}{stonesW > 0 ? ` − أحجار ${fmtW(stonesW)}` : ''}</small>}
         </span>
       </div>
       <div className="gd-form-grid">
-        <Field label="العيار والوزن (جرام)" className="gd-w">
+        <Field label="العيار والوزن الإجمالي من الميزان (جرام)" className="gd-w">
           <div className="gd-kw">
             <KaratSelect value={karat} onChange={setKarat} big />
             <WeightInput big value={weight} onChange={setWeight} ref={ref} />
@@ -398,8 +406,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
               <button type="button" className="btn-x" title="حذف" onClick={() => setExtra((xs) => xs.filter((_, j) => j !== i))}>×</button>
             </div>
           ))}
-          {extra.length > 0 && <div className="small text-body-secondary">مجموع الذهب: <b dir="ltr">{fmtW(gold)}</b></div>}
-          {extra.length < 5 && <button type="button" className="gd-add-k" onClick={() => setExtra((xs) => [...xs, { karat: karat === '21' ? '18' : '21', weight: '' }])}>+ إضافة عيار</button>}
+          {extra.length < 5 && <button type="button" className="gd-add-k" onClick={() => setExtra((xs) => [...xs, { karat: karat === '21' ? '18' : '21', weight: '' }])}>+ سبائك / عيار آخر</button>}
         </div>
         {party.kind === 'worker' && active.length > 0 && (
           <Field label="المهنة">
