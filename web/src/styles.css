@@ -1534,3 +1534,4 @@ tr.gl-over td { background: #fff5f3 !important; }
 .gd-raw small { font-size: .7rem; font-weight: 600; opacity: .75; }
 .gd-raw.on { border-style: solid; background: #a8844a; color: #fff; }
 .gd-raw-t { font-size: .8rem; color: #7a5a1e; background: #f6ecd9; border-radius: 6px; padding: 0 6px; }
+.gd-fix-list { max-height: 320px; overflow: auto; border: 1px solid #eee; border-radius: 8px; margin-bottom: 8px; } .gd-fixgold { margin-bottom: 10px; }

@@ -798,6 +798,7 @@ function SettingsModal({ open, onClose, parties }) {
   return (
     <Modal open wide onClose={onClose} title="العمال والمهن">
       {can('golddesk.import') && <ImportBox onDone={() => { reloadAll(); onClose(); }} />}
+      {can('golddesk.reset') && <FixGoldBox onDone={reloadAll} />}
       {can('golddesk.reset') && <ResetBox onDone={() => { reloadAll(); onClose(); }} />}
       {canEdit && <>
       <div className="card">
@@ -834,6 +835,49 @@ function SettingsModal({ open, onClose, parties }) {
       </>}
       <PartyModal open={add || !!edit} party={edit} tasks={tasks0 || []} onClose={() => { setAdd(false); setEdit(null); }} onSaved={() => { setAdd(false); setEdit(null); reloadAll(); onClose(); }} />
     </Modal>
+  );
+}
+
+/** تصحيح العمليات القديمة إلى وزن الذهب فقط: كان المشرف يكتب وزن الميزان (ذهب + أحجار) في خانة الوزن قبل 30/12/2026 */
+const FIX_CUTOFF = '2026-12-30T10:46'; // وقت إضافة «الوزن الإجمالي من الميزان» (بتوقيت الرياض)
+function FixGoldBox({ onDone }) {
+  const [open, setOpen] = useState(false);
+  const [before, setBefore] = useState(FIX_CUTOFF);
+  const { data: rows, reload, loading } = useFetch(open ? `/gold-desk/fix-gold/preview?before=${encodeURIComponent(before ? new Date(before).toISOString() : '')}` : null);
+  const [off, setOff] = useState(new Set());
+  const [run, busy] = useAction();
+  const sel = (rows || []).filter((r) => !off.has(r.id));
+  const go = () => run(async () => {
+    const r = await api.post('/gold-desk/fix-gold', { ids: sel.map((x) => x.id) });
+    setOff(new Set()); reload(); onDone();
+    return r;
+  }, 'تم تصحيح الأوزان إلى وزن الذهب');
+  const stonesTxt = (r) => [r.zircon_g && `زركون ${r.zircon_g}`, r.stone_g && `حجر ${r.stone_g}`, r.pearl_g && `لؤلؤ ${r.pearl_g}`, r.diamond_ct && `ألماس ${r.diamond_ct}ct`].filter(Boolean).join(' · ');
+  return (
+    <div className="gd-reset gd-fixgold">
+      {!open ? <Btn kind="ghost" onClick={() => setOpen(true)}>⚖ تصحيح العمليات القديمة إلى وزن الذهب</Btn> : (
+        <div className="card-body">
+          <b>تصحيح العمليات القديمة إلى وزن الذهب فقط</b>
+          <p className="small mb-2">قبل تحديث «الوزن الإجمالي من الميزان» كان وزن الميزان (ذهب + أحجار) يُكتب في خانة الوزن، فيظهر في الكشف أكبر من الذهب. التصحيح يخصم الأحجار (الألماس × 0.2 جم) من الوزن، مرة واحدة لكل حركة، ويُحفظ الوزن القديم في السجل. راجع القائمة وأزل علامة أي حركة صحيحة أصلاً.</p>
+          <Field label="الحركات المسجلة قبل"><Input type="datetime-local" value={before} onChange={(e) => { setBefore(e.target.value); setOff(new Set()); }} /></Field>
+          {loading && !rows ? <Loader /> : !rows?.length ? <p className="text-success small">لا توجد حركات تحتاج تصحيح في هذه الفترة ✓</p> : (
+            <div className="gd-fix-list">
+              <table className="table table-sm mb-2">
+                <thead><tr><th><input type="checkbox" className="form-check-input" checked={!off.size} onChange={(e) => setOff(e.target.checked ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>الرقم</th><th>التاريخ</th><th>العامل</th><th>الحركة</th><th className="num">الوزن الحالي</th><th>الأحجار</th><th className="num">وزن الذهب بعد التصحيح</th></tr></thead>
+                <tbody>{rows.map((r) => (
+                  <tr key={r.id} className={off.has(r.id) ? 'text-body-secondary' : ''}>
+                    <td><input type="checkbox" className="form-check-input" checked={!off.has(r.id)} onChange={() => setOff((s0) => { const n = new Set(s0); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })} /></td>
+                    <td dir="ltr">{r.no}</td><td className="small text-nowrap">{fmtDT(r.created_at)}</td><td>{r.party_name}</td><td>{r.dir === 'out' ? 'تسليم' : 'استلام'}</td>
+                    <td className="num">{fmtW(r.weight)}</td><td className="small">{stonesTxt(r)}</td><td className="num"><b>{fmtW(r.gold)}</b></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          <div className="hrow gap"><Btn kind="ghost" onClick={() => setOpen(false)}>إغلاق</Btn><Btn kind="primary" loading={busy} disabled={!sel.length} onClick={go}>تصحيح {sel.length} حركة</Btn></div>
+        </div>
+      )}
+    </div>
   );
 }
 

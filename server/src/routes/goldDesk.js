@@ -731,6 +731,39 @@ async function parseLedgerOnce(buffer, taskNames) {
 }
 
 /** تصفير كل العمليات (الحركات والجرد)، واختيارياً العمال والمكائن؛ تُحفظ نسخة كاملة في gd_resets قبل الحذف */
+/** تصحيح العمليات القديمة: قبل «الوزن الإجمالي من الميزان» كان المشرف يكتب وزن الميزان (ذهب + أحجار) في خانة الوزن.
+ *  التصحيح: وزن الذهب = الوزن − (زركون + حجر + لؤلؤ + ألماس × 0.2)، مرة واحدة لكل حركة (يُحفظ الوزن القديم في details.gold_fix) */
+const STONE_G = `(coalesce(m.zircon_g,0) + coalesce(m.stone_g,0) + coalesce(m.pearl_g,0) + round(coalesce(m.diamond_ct,0) * 0.2, 3))`;
+const FIX_WHERE = `m.dir in ('out','in') and m.voided_at is null and m.closing_id is null and not (coalesce(m.details,'{}'::jsonb) ? 'gold_fix') and ${STONE_G} > 0 and m.weight > ${STONE_G}`;
+r.get('/fix-gold/preview', requirePerm('golddesk.reset'), async (req, res) => {
+  const before = req.query.before ? new Date(String(req.query.before)) : null;
+  if (before && Number.isNaN(before.getTime())) throw bad('التاريخ غير صالح');
+  res.json(await many(`select m.id, m.no, m.dir, m.lot, m.created_at, p.name as party_name, m.weight::float, ${STONE_G}::float as stones,
+      (m.weight - ${STONE_G})::float as gold, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float
+    from gd_moves m join gd_parties p on p.id=m.party_id where ${FIX_WHERE} and ($1::timestamptz is null or m.created_at < $1) order by m.created_at`, [before]));
+});
+r.post('/fix-gold', requirePerm('golddesk.reset'), async (req, res) => {
+  const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map((x) => int(x, 'الحركة'));
+  if (!ids.length) throw bad('اختر الحركات المراد تصحيحها');
+  if (ids.length > 5000) throw bad('عدد كبير جداً');
+  const done = await tx(async (db) => {
+    const rows = (await db.query(`select m.id, m.weight, m.details, ${STONE_G} as stones from gd_moves m where m.id = any($1) and ${FIX_WHERE} for update`, [ids])).rows;
+    const fixed = [];
+    for (const m of rows) {
+      const gold = Math.round((Number(m.weight) - Number(m.stones)) * 1000) / 1000;
+      const d = { ...(m.details || {}), gold_fix: { old_weight: Number(m.weight), stones: Number(m.stones), at: new Date().toISOString() } };
+      // أكثر من عيار: الفرق يُخصم من العيار الأول (الرئيسي)
+      if (d.karats?.length > 1) d.karats = d.karats.map((k, i) => (i === 0 ? { ...k, weight: Math.round((Number(k.weight) - Number(m.stones)) * 1000) / 1000 } : k));
+      if (d.karats?.length > 1 && d.karats[0].weight <= 0) continue;
+      await db.query('update gd_moves set weight=$2, details=$3 where id=$1', [m.id, gold.toFixed(3), d]);
+      fixed.push(m.id);
+    }
+    await audit(db, req, 'golddesk.fix_gold', 'gd_move', null, { count: fixed.length, ids: fixed });
+    return fixed.length;
+  });
+  res.json({ fixed: done });
+});
+
 r.post('/reset', requirePerm('golddesk.reset'), async (req, res) => {
   if (String(req.body.confirm || '').trim() !== 'تصفير') throw bad('اكتب كلمة «تصفير» للتأكيد');
   const withParties = req.body.with_parties === true || req.body.with_parties === 'true';
