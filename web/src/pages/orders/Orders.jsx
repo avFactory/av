@@ -64,7 +64,7 @@ export default function Orders() {
   return (
     <Page title="الطلبات وأوامر الإنتاج" actions={<>
       {sel.length > 0 && <PrintLabelsBtn ids={sel}>طباعة ملصقات ({sel.length})</PrintLabelsBtn>}
-      {can('orders.manage') && <LinkBtn to="/orders/new" kind="primary">طلب تصنيع جديد</LinkBtn>}
+      {can('orders.manage', 'orders.create') && <LinkBtn to="/orders/new" kind="primary">طلب تصنيع جديد</LinkBtn>}
     </>}>
       <div className="hrow gap wrap mb">
         <Search value={q} onChange={setQ} placeholder="رقم الطلب، الوصف، المحل" />

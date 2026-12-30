@@ -79,12 +79,12 @@ async function createStaffOrder(db, req, b, opts = {}) {
   return o;
 }
 
-r.post('/', requirePerm('orders.manage'), async (req, res) => {
+r.post('/', requirePerm('orders.manage', 'orders.create'), async (req, res) => {
   res.json(await tx((db) => createStaffOrder(db, req, req.body)));
 });
 
 /** طلب متعدد المنتجات من شاشتنا: بيانات مشتركة (العميل والموعد…) + بنود، برقم طلب واحد مثل سلة المتجر */
-r.post('/multi', requirePerm('orders.manage'), async (req, res) => {
+r.post('/multi', requirePerm('orders.manage', 'orders.create'), async (req, res) => {
   const { items, ...common } = req.body || {};
   if (!Array.isArray(items) || !items.length) throw bad('أضف منتجاً واحداً على الأقل');
   if (items.length > 200) throw bad('عدد المنتجات كبير (الحد 200 منتج في الطلب الواحد)');

@@ -901,7 +901,7 @@ r.post('/pricing/token', requirePerm('links.pricing', 'links.pricing_short'), as
   }));
 });
 // ------------------------------------------------------------------ مدة تنفيذ الطلبات (بالأيام)
-r.get('/lead-times', requirePerm('settings.manage', 'orders.manage'), async (_req, res) => {
+r.get('/lead-times', requirePerm('settings.manage', 'orders.manage', 'orders.create'), async (_req, res) => {
   res.json({
     tiers: await many('select id, name, color from customer_tiers order by sort_order, name'),
     rows: await many("select kind, category, tier_id, days from order_lead_times where kind='catalog' order by category, tier_id nulls first"),

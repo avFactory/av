@@ -137,7 +137,7 @@ export default function App() {
           <Route path="/sup/zircon" element={S(<ZirconCalc />, ['custody.issue', 'custody.receive', 'orders.advance'])} />
           <Route path="/sup/daily-check" element={S(<DailyCheck />, ['custody.issue', 'custody.receive', 'orders.advance'])} />
           <Route path="/orders" element={S(<Orders />, ['orders.view'])} />
-          <Route path="/orders/new" element={S(<NewOrder />, ['orders.manage'])} />
+          <Route path="/orders/new" element={S(<NewOrder />, ['orders.manage', 'orders.create'])} />
           <Route path="/orders/:id" element={S(<OrderDetail />, ['orders.view'])} />
           <Route path="/admin" element={S(<Dashboard />, ['dashboard.view'])} />
           <Route path="/admin/employees" element={S(<Employees />, ['employees.manage', 'workers.view'])} />

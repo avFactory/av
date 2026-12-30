@@ -27,7 +27,6 @@ const NAV = [
   ]],
   ['الإنتاج', [
     ['/orders', 'الطلبات', ['orders.view']],
-    ['/orders/new', 'طلب تصنيع جديد', ['orders.manage']],
     ['/admin/stages', 'المراحل ونسب العجز', ['stages.manage', 'loss_rates.manage']],
   ]],
   ['الإدارة', [
