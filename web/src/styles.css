@@ -1529,9 +1529,17 @@ tr.gl-over td { background: #fff5f3 !important; }
 .gd-tile.sup { border-style: dashed; background: #fffaf0; }
 .gd-h-split > .gd-h-t { color: inherit; font-weight: 700; font-size: inherit; }
 /* خامات: تسليم بدون رقم QR */
-.gd-raw { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 0; border: 2px dashed #c9a46a; background: #fff; color: #7a5a1e;
-  border-radius: 12px; padding: 6px 16px; font-weight: 800; font-size: 1.05rem; line-height: 1.2; cursor: pointer; }
-.gd-raw small { font-size: .7rem; font-weight: 600; opacity: .75; }
+.gd-who-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gd-raw { display: inline-flex; flex-direction: column; align-items: center; border: 1.5px dashed #c9a46a; background: #fff; color: #7a5a1e;
+  border-radius: 9px; padding: 2px 9px; font-weight: 800; font-size: .82rem; line-height: 1.15; cursor: pointer; }
+.gd-raw small { font-size: .6rem; font-weight: 600; opacity: .75; }
 .gd-raw.on { border-style: solid; background: #a8844a; color: #fff; }
 .gd-raw-t { font-size: .8rem; color: #7a5a1e; background: #f6ecd9; border-radius: 6px; padding: 0 6px; }
 .gd-fix-list { max-height: 320px; overflow: auto; border: 1px solid #eee; border-radius: 8px; margin-bottom: 8px; } .gd-fixgold { margin-bottom: 10px; }
+/* رأس نموذج التسليم/الاستلام: 3 أعمدة ثابتة حتى يبقى مسح QR في نفس المكان */
+@media (min-width: 900px) {
+  .gd-form-h { display: grid; grid-template-columns: 1fr minmax(220px, 340px) 1fr; }
+  .gd-form-h > .gd-total { justify-self: end; }
+  .gd-form-h > .gd-scanf { min-width: 0; }
+}
+.gd-form-h .gd-who { align-items: flex-start; }

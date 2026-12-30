@@ -457,16 +457,18 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       <div className="gd-form-h">
         <span className="gd-who">
           <small>{dir === 'out' ? '📤 تسليم ذهب إلى' : '📥 استلام ذهب من'}</small>
-          <b>{party.name}</b>
+          <span className="gd-who-row">
+            <b>{party.name}</b>
+            {dir === 'out' && !refMove && (
+              <button type="button" className={`gd-raw ${raw ? 'on' : ''}`} onClick={() => setRaw((v) => !v)}
+                title="خامات يستهلكها العامل على دفعات: تُسجَّل عليه ويُطبع ملصقها بدون رقم QR">
+                {raw ? '✓ ' : ''}خامات
+                <small>{raw ? 'بدون رقم QR' : 'تسجيل بدون رقم'}</small>
+              </button>
+            )}
+          </span>
           <span className="gd-who-en" dir="ltr">{dir === 'out' ? 'Deliver to' : 'Receive from'} {nameEn(party)}</span>
         </span>
-        {dir === 'out' && !refMove && (
-          <button type="button" className={`gd-raw ${raw ? 'on' : ''}`} onClick={() => setRaw((v) => !v)}
-            title="خامات يستهلكها العامل على دفعات: تُسجَّل عليه ويُطبع ملصقها بدون رقم QR">
-            {raw ? '✓ ' : ''}خامات
-            <small>{raw ? 'بدون رقم QR' : 'تسجيل بدون رقم'}</small>
-          </button>
-        )}
         {(
           <span className="gd-scanf">
             <small>{dir === 'in' ? 'امسح QR القطعة (اختياري)' : 'امسح QR القطعة إن كان عليها ملصق (اختياري)'}</small>
