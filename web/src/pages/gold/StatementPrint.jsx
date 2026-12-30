@@ -13,7 +13,7 @@ const STONES = [['zircon_g', 'زركون', 'g'], ['stone_g', 'حجر', 'g'], ['p
 const stonesOf = (m) => STONES.filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u}`).join(' · ');
 const w3 = (v) => (v === '' || v == null ? '' : fmtW(v));
 
-/** كشف حساب «تسليم واستلام الذهب» للطباعة: A4 أفقي بهوامش 0.3 بوصة، بالترتيب الزمني والملغاة مستبعدة */
+/** كشف حساب «تسليم واستلام الذهب» للطباعة: A4 أفقي بأقل هامش تطبعه أغلب الطابعات (4 ملم)، بالترتيب الزمني والملغاة مستبعدة */
 export default function GoldStatementPrint() {
   const { id } = useParams();
   const [sp] = useSearchParams();
@@ -42,7 +42,7 @@ export default function GoldStatementPrint() {
   const gross = (m) => m.gross ?? m.weight;
   return (
     <div className="stmt-print gd-print" dir="rtl">
-      <style>{'@page { size: A4 landscape; margin: 0.3in; }'}</style>
+      <style>{'@page { size: A4 landscape; margin: 4mm; }'}</style>
       <header className="sp-head">
         <div className="sp-brand"><img src="/logo.png" alt="" /><div><b>{company}</b><small>تسليم واستلام الذهب</small></div></div>
         <div className="sp-title"><h1>كشف حساب {machine ? 'مكينة' : 'عامل'}</h1><small>طُبع {fmtDT(new Date())} · بواسطة {me?.full_name || ''}</small></div>
