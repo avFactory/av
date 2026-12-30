@@ -156,6 +156,7 @@ function PartyView({ id, onPrintCfg }) {
   const [dir, setDir] = useState(() => sp.get('dir') || null);
   const [last, setLast] = useState(null);
   const [voidM, setVoidM] = useState(null);
+  const [editM, setEditM] = useState(null);
   const [closeOpen, setCloseOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [run, busy] = useAction();
@@ -181,6 +182,8 @@ function PartyView({ id, onPrintCfg }) {
     if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
+  // التعديل: لمن سجّل الحركة فقط خلال 15 دقيقة
+  const canEditMove = (m) => !m.voided_at && !m.closing_id && (m.dir === 'in' || m.dir === 'out') && m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000;
   const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
 
   if (error) return <div className="page container-fluid"><ErrorBox error={error} /></div>;
@@ -225,6 +228,7 @@ function PartyView({ id, onPrintCfg }) {
           <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(last.weight)}</b>{last.karat ? ` · عيار ${karatLabel(last)}` : ''} — {last.details?.raw ? <b>خامات (بدون رقم QR)</b> : <>رقم <b dir="ltr">{moveCode(last)}</b></>}</div>
           <div className="hrow gap">
             <Btn size="sm" onClick={() => print(last)}>🖨 طباعة الباركود</Btn>
+            {canEditMove(last) && <Btn size="sm" kind="ghost" onClick={() => setEditM(last)}>✏ تعديل</Btn>}
             {canVoid(last) && <Btn size="sm" kind="ghost" onClick={() => setVoidM(last)}>إلغاء</Btn>}
           </div>
         </div>
@@ -261,6 +265,7 @@ function PartyView({ id, onPrintCfg }) {
                   <td className="small text-nowrap">{m.by_name}</td>
                   <td className="text-nowrap no-print">
                     {(m.dir === 'in' || m.dir === 'out') && !m.voided_at && <button type="button" className="btn btn-sm btn-link p-0 me-2" title="طباعة الباركود" onClick={() => print(m)}>🖨</button>}
+                    {canEditMove(m) && <button type="button" className="btn btn-sm btn-link p-0 me-2" onClick={() => setEditM(m)}>✏ تعديل</button>}
                     {canVoid(m) && <button type="button" className="btn btn-sm btn-link text-danger p-0" onClick={() => setVoidM(m)}>إلغاء</button>}
                   </td>
                 </tr>
@@ -279,10 +284,65 @@ function PartyView({ id, onPrintCfg }) {
         </div>
       )}
 
+      {editM && <EditMoveModal move={editM} tasks={tasks || []} onClose={() => setEditM(null)} onSaved={(mv) => { setEditM(null); if (last?.id === mv.id) setLast(mv); reload(); }} />}
       <ReasonModal open={!!voidM} title={voidM ? `إلغاء الحركة ${voidM.no} (${g(voidM.weight)})` : ''} label="سبب الإلغاء" danger busy={busy} onClose={() => setVoidM(null)} onSubmit={doVoid} />
       {canClose && <CloseModal open={closeOpen} party={p} onClose={() => setCloseOpen(false)} onDone={() => { setCloseOpen(false); reload(); }} />}
       {canEdit && <PartyModal open={editOpen} party={p} tasks={tasks || []} onClose={() => setEditOpen(false)} onSaved={() => { setEditOpen(false); reload(); }} onDeleted={(t) => { setEditOpen(false); nav(t?.id ? `/gold/${t.id}` : '/gold'); }} />}
     </div>
+  );
+}
+
+/** تعديل حركة خلال 15 دقيقة (لصاحبها): الأوزان والعيار والعدد والملاحظة والمهنة — العامل والباركود ثابتان */
+function EditMoveModal({ move: m, tasks, onClose, onSaved }) {
+  const d = m.details || {};
+  const [lines, setLines] = useState(() => (d.karats?.length > 1 ? d.karats : [{ karat: m.karat || 18, weight: m.weight }]).map((x) => ({ karat: String(x.karat || 18), weight: String(x.weight) })));
+  const [f, setF] = useState({ pieces: m.pieces ?? '', note: m.note || '', task: m.task || '', zircon_g: m.zircon_g || '', stone_g: m.stone_g || '', pearl_g: m.pearl_g || '', diamond_ct: m.diamond_ct || '' });
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const left = Math.max(0, Math.ceil((15 * 60 * 1000 - (Date.now() - new Date(m.created_at).getTime())) / 60000));
+  const gold = lines.reduce((a, x) => a + (Number(x.weight) || 0), 0);
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const ls = lines.filter((x) => Number(x.weight) > 0);
+      if (!ls.length) throw new Error('أدخل وزن الذهب');
+      const rest = { ...d }; delete rest.karats;
+      const body = { ...f, pieces: f.pieces === '' ? null : f.pieces, task: f.task || null, details: Object.keys(rest).length ? rest : null,
+        ...(ls.length > 1 ? { karats: ls } : { weight: ls[0].weight, karat: ls[0].karat }) };
+      const r = await api.put(`/gold-desk/moves/${m.id}`, body);
+      toast('تم تعديل الحركة');
+      onSaved(r.move);
+    } catch (err) { toast(err.message, 'bad'); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open title={`تعديل ${m.dir === 'in' ? 'الاستلام' : 'التسليم'} ${m.no} — ${m.party_name || ''}`} onClose={onClose}>
+      <form onSubmit={save} className="gd-edit">
+        <p className="text-body-secondary small mb-2">متاح لك {left} دقيقة فقط من وقت التسجيل. العامل ورقم الباركود لا يتغيران — لتغييرهما ألغِ الحركة وسجّلها من جديد.</p>
+        <div className="gd-edit-lines">
+          {lines.map((x, i) => (
+            <div key={i} className="hrow gap mb-2">
+              <KaratSelect value={x.karat} onChange={(v) => setLines((l) => l.map((y, j) => (j === i ? { ...y, karat: v } : y)))} />
+              <Input type="number" step="0.001" min="0" inputMode="decimal" value={x.weight} placeholder="وزن الذهب (جم)" autoFocus={i === 0}
+                onChange={(e) => setLines((l) => l.map((y, j) => (j === i ? { ...y, weight: e.target.value } : y)))} />
+              {lines.length > 1 && <button type="button" className="btn-x" onClick={() => setLines((l) => l.filter((_, j) => j !== i))}>×</button>}
+            </div>
+          ))}
+          <div className="hrow gap"><Btn size="sm" kind="ghost" onClick={() => setLines((l) => [...l, { karat: '24', weight: '' }])}>+ عيار آخر</Btn><b className="ms-auto">وزن الذهب: {fmtW(gold)} جم</b></div>
+        </div>
+        <div className="row g-2 mt-1">
+          <div className="col-6 col-md-3"><Field label="زركون (جم)"><Input type="number" step="0.001" min="0" value={f.zircon_g} onChange={set('zircon_g')} /></Field></div>
+          <div className="col-6 col-md-3"><Field label="حجر (جم)"><Input type="number" step="0.001" min="0" value={f.stone_g} onChange={set('stone_g')} /></Field></div>
+          <div className="col-6 col-md-3"><Field label="لؤلؤ (جم)" hint={d.pearl ? 'من تفصيل اللؤلؤ' : ''}><Input type="number" step="0.001" min="0" value={f.pearl_g} onChange={set('pearl_g')} disabled={!!d.pearl} /></Field></div>
+          <div className="col-6 col-md-3"><Field label="ألماس (قيراط)" hint={d.diamonds ? 'من مخزون الألماس' : ''}><Input type="number" step="0.001" min="0" value={f.diamond_ct} onChange={set('diamond_ct')} disabled={!!d.diamonds} /></Field></div>
+          <div className="col-6 col-md-3"><Field label="عدد القطع"><Input type="number" min="0" value={f.pieces} onChange={set('pieces')} /></Field></div>
+          <div className="col-6 col-md-3"><Field label="المهنة"><Select value={f.task} onChange={set('task')} placeholder="—" options={tasks.map((t) => [t.name, t.name])} /></Field></div>
+          <div className="col-12 col-md-6"><Field label="ملاحظة"><Input value={f.note} onChange={set('note')} maxLength={500} /></Field></div>
+        </div>
+        <div className="hrow gap mt-3"><Btn type="submit" kind="primary" busy={busy}>حفظ التعديل</Btn><Btn kind="ghost" onClick={onClose}>إغلاق</Btn></div>
+      </form>
+    </Modal>
   );
 }
 

@@ -1471,6 +1471,22 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     const lr = loss.rows.find((x) => x.lot === o.lot);
     assert.deepEqual([lr.out_w, lr.in_w, lr.loss, lr.parts], [60, 59.9, 0.1, 1]);
     assert.ok(loss.parties.find((x) => x.party_id === p.id).loss >= 0.1);
+    // تعديل الحركة: لصاحبها خلال 15 دقيقة فقط
+    {
+      const b0 = (await call('GET', '/gold-desk/parties')).data.find((x) => x.id === p.id).balance;
+      const e = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '5', pieces: 2, note: 'قبل' })).data.move;
+      const ed = await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '6.5', karat: 21, pieces: 3, note: 'بعد', zircon_g: '0.5' });
+      assert.equal(ed.status, 200, JSON.stringify(ed.data));
+      assert.deepEqual([ed.data.move.weight, ed.data.move.karat, ed.data.move.pieces, ed.data.move.note, ed.data.move.zircon_g, ed.data.move.lot], [6.5, 21, 3, 'بعد', 0.5, e.lot]);
+      assert.equal(Math.round((ed.data.party.balance - b0) * 1000) / 1000, 6.5);
+      await pool.query("update gd_moves set created_at = now() - interval '16 minutes' where id=$1", [e.id]);
+      assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 403, 'بعد 15 دقيقة');
+      await pool.query("update gd_moves set created_at = now(), created_by = null where id=$1", [e.id]);
+      assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 403, 'ليس صاحبها');
+      await pool.query('update gd_moves set created_by = (select id from users where username=$2) where id=$1', [e.id, 'admin']);
+      await call('POST', `/gold-desk/moves/${e.id}/void`, { reason: 'تجربة' });
+      assert.equal((await call('PUT', `/gold-desk/moves/${e.id}`, { weight: '7' })).status, 409, 'ملغاة');
+    }
     // خامات: تُسجل على العامل بدون رقم QR ولا تظهر في الباركودات
     const rw = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '4', raw: true })).data.move;
     assert.ok(rw.lot == null && rw.details?.raw && rw.fresh);
@@ -1559,7 +1575,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;

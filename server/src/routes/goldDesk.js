@@ -269,12 +269,8 @@ async function holdingOf(db, lot, partyId) {
   return out;
 }
 
-/** تسليم للعامل (out = عليه) أو استلام منه (in = له) */
-r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
-  const b = req.body;
-  const partyId = int(b.party_id, 'العامل');
-  const dir = oneOf(b.dir, ['out', 'in'], 'نوع الحركة');
-  if (!has(req, dir === 'out' ? 'golddesk.out' : 'golddesk.in')) throw forbidden(dir === 'out' ? 'ليست لديك صلاحية تسليم الذهب للعامل' : 'ليست لديك صلاحية استلام الذهب من العامل');
+/** حقول الحركة من النموذج (للتسليم/الاستلام وللتعديل خلال 15 دقيقة) */
+function parseMoveFields(b, { raw = false } = {}) {
   // أكثر من عيار في نفس الحركة: الوزن = مجموع الأسطر، والعيار الرئيسي = الأول، والتفصيل في details.karats
   let weight, karat, karats = null;
   if (Array.isArray(b.karats) && b.karats.length > 1) {
@@ -294,11 +290,21 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
   let details = stoneDetails(b.details);
   if (karats) details = { ...(details || {}), karats };
   // «خامات»: تسليم للعامل يُستهلك على دفعات — يُسجل عليه بدون رقم QR (الأرقام للقطع التي تخرج للعميل)
-  const raw = dir === 'out' && !b.ref_id && (b.raw === true || b.raw === 'true');
   if (raw) details = { ...(details || {}), raw: true };
   if (details?.pearl) b.pearl_g = (details.pearl.g1 || 0) + (details.pearl.g2 || 0) || b.pearl_g;
   if (details?.diamonds) b.diamond_ct = Math.round(details.diamonds.reduce((a, x) => a + (x.ct || 0), 0) * 1000) / 1000 || b.diamond_ct;
   const stones = [optW(b.zircon_g, 'وزن الزركون'), optW(b.stone_g, 'وزن الحجر'), optW(b.pearl_g, 'وزن اللؤلؤ'), optW(b.diamond_ct, 'قيراط الألماس')].map((v) => (v !== null && Number(v) === 0 ? null : v));
+  return { weight, karat, pieces, note, details, stones };
+}
+
+/** تسليم للعامل (out = عليه) أو استلام منه (in = له) */
+r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
+  const b = req.body;
+  const partyId = int(b.party_id, 'العامل');
+  const dir = oneOf(b.dir, ['out', 'in'], 'نوع الحركة');
+  if (!has(req, dir === 'out' ? 'golddesk.out' : 'golddesk.in')) throw forbidden(dir === 'out' ? 'ليست لديك صلاحية تسليم الذهب للعامل' : 'ليست لديك صلاحية استلام الذهب من العامل');
+  const raw = dir === 'out' && !b.ref_id && (b.raw === true || b.raw === 'true');
+  const { weight, karat, pieces, note, details, stones } = parseMoveFields(b, { raw });
   const refId = b.ref_id ? int(b.ref_id, 'حركة التسليم') : null;
   const transferTo = b.transfer_to ? int(b.transfer_to, 'المحوَّل إليه') : null;
   if (transferTo) {
@@ -363,6 +369,43 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     return { move: mv, transfer: tr, auto };
   });
   res.json({ move, transfer, auto, party: await partyRow(pool, partyId) });
+});
+
+/** تعديل حركة تسليم/استلام: لصاحبها فقط خلال 15 دقيقة من تسجيلها (العامل والباركود لا يتغيران) */
+r.put('/moves/:id', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
+  const id = int(req.params.id);
+  const out = await tx(async (db) => {
+    const m = (await db.query('select * from gd_moves where id=$1 for update', [id])).rows[0];
+    if (!m) throw notFound('الحركة غير موجودة');
+    if (m.voided_at) throw conflict('الحركة ملغاة');
+    if (!['out', 'in'].includes(m.dir) || m.closing_id) throw conflict('هذه الحركة لا تُعدَّل');
+    if (m.created_by !== req.user.id) throw forbidden('التعديل متاح فقط للمشرف الذي سجّل الحركة');
+    if (Date.now() - new Date(m.created_at).getTime() > 15 * 60 * 1000) throw forbidden('انتهت مهلة التعديل (15 دقيقة) — ألغِ الحركة أو اطلب من الإدارة');
+    const b = { ...req.body };
+    const f = parseMoveFields(b, { raw: !!m.details?.raw });
+    // الألماس المربوط بالمخزون لا يُعدَّل هنا
+    const linked = (await db.query("select 1 from stone_movements sm where gd_move_id=$1 and kind <> 'reversal' and not exists (select 1 from stone_movements r where r.reverses_id=sm.id) limit 1", [id])).rowCount;
+    const same = (x, y) => Math.abs(Number(x || 0) - Number(y || 0)) < 1e-9;
+    if (linked && (!same(f.stones[3], m.diamond_ct) || JSON.stringify(f.details?.diamonds || null) !== JSON.stringify(m.details?.diamonds || null)))
+      throw conflict('الألماس مربوط بمخزون الألماس — لتعديله ألغِ الحركة وسجّلها من جديد');
+    let task = m.task, pct = Number(m.loss_pct || 0);
+    if (b.task !== undefined && (b.task || null) !== m.task) {
+      const p = (await db.query('select loss_pct from gd_parties where id=$1', [m.party_id])).rows[0];
+      task = null; pct = 0;
+      if (b.task) {
+        const t = (await db.query('select name, loss_pct from gd_tasks where name=$1', [str(b.task, 'المهنة', { max: 60 })])).rows[0];
+        if (!t) throw bad('المهنة غير معروفة');
+        task = t.name; pct = Number(t.loss_pct);
+      }
+      if (p?.loss_pct !== null && p?.loss_pct !== undefined) pct = Number(p.loss_pct);
+    }
+    await db.query(`update gd_moves set weight=$2, karat=$3, pieces=$4, note=$5, zircon_g=$6, stone_g=$7, pearl_g=$8, diamond_ct=$9, details=$10, task=$11, loss_pct=$12 where id=$1`,
+      [id, f.weight, f.karat, f.pieces, f.note, ...f.stones, f.details, task, m.dir === 'in' ? pct : 0]);
+    await audit(db, req, 'golddesk.edit', 'gd_move', id, { before: { weight: m.weight, karat: m.karat, pieces: m.pieces, note: m.note, zircon_g: m.zircon_g, stone_g: m.stone_g, pearl_g: m.pearl_g, diamond_ct: m.diamond_ct, task: m.task },
+      after: { weight: f.weight, karat: f.karat, pieces: f.pieces, note: f.note, stones: f.stones, task } });
+    return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [id])).rows[0];
+  });
+  res.json({ move: out, party: await partyRow(pool, out.party_id) });
 });
 
 /** إلغاء حركة خاطئة (لا حذف): صاحب الحركة خلال 15 دقيقة، أو من لديه صلاحية الإدارة */
