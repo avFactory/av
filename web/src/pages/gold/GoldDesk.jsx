@@ -8,6 +8,7 @@ import { fmtW, fmtMoney, fmtDT } from '../../format.js';
 import { printGoldLabels, loadLabelCfg, saveLabelCfg, drawGoldLabel, moveCode } from '../../goldLabel.js';
 import { zebraPrinters } from '../../zebra.js';
 import { nameEn } from '../../translit.js';
+import { printUrl } from '../../components/WorkerStatement.jsx';
 import { StonesBox, emptyStones, stonesFromMove, stonesPayload, pearlG, diamondCt, detailsText, karatLabel } from './Stones.jsx';
 
 const KARATS = [18, 21, 24];
@@ -221,6 +222,7 @@ function PartyView({ id, onPrintCfg }) {
           <b>كشف الحساب</b>
           <div className="hrow gap wrap">
             <div className="chips">{PERIODS.map(([k, l]) => <button key={k} type="button" className={`chip ${period === k ? 'on' : ''}`} onClick={() => setPeriod(k)}>{l}</button>)}</div>
+            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => printUrl(`/print/gold-statement/${id}?${new URLSearchParams({ from, to })}`)}>🖨 طباعة الكشف</button>
             <a className="btn btn-sm btn-outline-secondary" href={`/api/gold-desk/parties/${id}/statement.xlsx?from=${from}&to=${to}`}>⬇ Excel</a>
           </div>
         </div>

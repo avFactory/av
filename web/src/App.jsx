@@ -60,6 +60,7 @@ const Payments = L(() => import('./pages/admin/Payments.jsx'));
 const Expenses = L(() => import('./pages/admin/Expenses.jsx'));
 const GoldDesk = L(() => import('./pages/gold/GoldDesk.jsx'));
 const GoldPieces = L(() => import('./pages/gold/Pieces.jsx'));
+const GoldStatementPrint = L(() => import('./pages/gold/StatementPrint.jsx'));
 const Reports = L(() => import('./pages/admin/Reports.jsx'));
 const Audit = L(() => import('./pages/admin/Audit.jsx'));
 const Settings = L(() => import('./pages/admin/Settings.jsx'));
@@ -118,6 +119,7 @@ export default function App() {
         <Route path="/print/order/:id" element={S(<OrderPrint />, ['orders.view'])} />
         <Route path="/print/labels" element={me?.is_3d ? S(<Labels />) : S(<Labels />, ['orders.view'])} />
         <Route path="/print/invoice/:id" element={S(<InvoiceView print />)} />
+        <Route path="/print/gold-statement/:id" element={S(<GoldStatementPrint />, ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'])} />
         <Route path="/print/worker-statement/:id" element={S(<WorkerStatementPrint />, ['workers.view', 'custody.issue', 'custody.receive'])} />
 
         <Route element={<Guard staff><StaffLayout /></Guard>}>

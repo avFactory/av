@@ -1478,3 +1478,14 @@ tr.bill-paid td, tr.bill-skipped td { opacity: .78; }
 .pc-st.in { background: #e3f4e8; color: #17703a; }
 tr.pc-old td { background: #fff5f3 !important; }
 .gd-total-sub { display: block; font-size: .72rem; opacity: .75; margin-top: 2px; }
+/* كشف «تسليم واستلام الذهب» للطباعة */
+.gd-print .sp-info small { font-size: 10px; color: #777; }
+.gd-pt { width: 100%; border-collapse: collapse; }
+.gd-pt td.nw { white-space: nowrap; }
+.gd-pt td.sm { font-size: 10px; color: #333; }
+.gd-pt td.n { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gd-pt td.cre { color: #9b2230; } .gd-pt td.deb { color: #146c43; }
+.gd-pt td.bal { font-weight: 800; }
+.gd-pt .gd-pt-open td { background: #faf6ef; font-weight: 700; }
+.gd-pt tfoot td { border-top: 2px solid #a8864f; font-weight: 800; background: #faf6ef; padding: 5px 6px; }
+@media print { .gd-print .stmt-table th:first-child, .gd-print .stmt-table td:first-child { padding-inline-start: 6px; } .gd-print .stmt-table th:last-child, .gd-print .stmt-table td:last-child { padding-inline-end: 6px; } .gd-print .stmt-sum, .gd-print .sp-final, .gd-print .sp-info { margin-inline: 0; } }
