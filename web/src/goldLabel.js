@@ -87,7 +87,7 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   ctx.fillText(`${Number(m.gross ?? m.weight).toFixed(3)} g`, right, y, tw);
   ctx.direction = 'rtl';
   y += pt(12) * 1.1;
-  line([`رقم ${moveCode(m)}`, m.pieces ? `العدد ${m.pieces}` : null].filter(Boolean).join(' · '), 7, 800, 1.25);
+  line([m.details?.raw || (!m.lot && m.dir === 'out') ? 'خامات' : `رقم ${moveCode(m)}`, m.pieces ? `العدد ${m.pieces}` : null].filter(Boolean).join(' · '), 7, 800, 1.25);
   for (const t of small) line(t, 6.2, 600, 1.22);
   if (withDate) line(stamp(m.created_at), 5.5, 500);
   return c;

@@ -1471,6 +1471,11 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     const lr = loss.rows.find((x) => x.lot === o.lot);
     assert.deepEqual([lr.out_w, lr.in_w, lr.loss, lr.parts], [60, 59.9, 0.1, 1]);
     assert.ok(loss.parties.find((x) => x.party_id === p.id).loss >= 0.1);
+    // خامات: تُسجل على العامل بدون رقم QR ولا تظهر في الباركودات
+    const rw = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '4', raw: true })).data.move;
+    assert.ok(rw.lot == null && rw.details?.raw && rw.fresh);
+    assert.equal((await call('GET', '/gold-desk/lots?status=all')).data.rows?.some?.((x) => x.lot == null) ?? false, false);
+    await call('POST', `/gold-desk/moves/${rw.id}/void`, { reason: 'تجربة' });
     // باركود عام في عهدة المشرف ثم يُسلَّم لعامل: يُستلم من العهدة تلقائياً
     const mine = (await call('GET', '/gold-desk/my-party')).data;
     assert.equal(mine.kind, 'supervisor');
@@ -1554,7 +1559,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;

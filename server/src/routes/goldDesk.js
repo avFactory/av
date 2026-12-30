@@ -293,6 +293,9 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
   // التفاصيل: اللؤلؤ (خيط/حبات) وأصناف الألماس؛ إن وُجدت فهي مصدر المجموع
   let details = stoneDetails(b.details);
   if (karats) details = { ...(details || {}), karats };
+  // «خامات»: تسليم للعامل يُستهلك على دفعات — يُسجل عليه بدون رقم QR (الأرقام للقطع التي تخرج للعميل)
+  const raw = dir === 'out' && !b.ref_id && (b.raw === true || b.raw === 'true');
+  if (raw) details = { ...(details || {}), raw: true };
   if (details?.pearl) b.pearl_g = (details.pearl.g1 || 0) + (details.pearl.g2 || 0) || b.pearl_g;
   if (details?.diamonds) b.diamond_ct = Math.round(details.diamonds.reduce((a, x) => a + (x.ct || 0), 0) * 1000) / 1000 || b.diamond_ct;
   const stones = [optW(b.zircon_g, 'وزن الزركون'), optW(b.stone_g, 'وزن الحجر'), optW(b.pearl_g, 'وزن اللؤلؤ'), optW(b.diamond_ct, 'قيراط الألماس')].map((v) => (v !== null && Number(v) === 0 ? null : v));
@@ -351,7 +354,7 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
           }
         }
       }
-    } else { lot = Number((await db.query("select nextval('gd_lot_no') n")).rows[0].n); fresh = true; }
+    } else if (raw) { lot = null; fresh = true; } else { lot = Number((await db.query("select nextval('gd_lot_no') n")).rows[0].n); fresh = true; }
     const mv = await insertMove(db, partyId, dir, { task: str(b.task, 'المهنة', { max: 60 }), note, ref: refId, lot, srcLot });
     mv.fresh = fresh;
     await diamondStock(db, req, mv, details, { fromStock: dir === 'out' && !refId, back: b.diamond_return === true || b.diamond_return === 'true' });

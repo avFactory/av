@@ -1528,3 +1528,9 @@ tr.gl-over td { background: #fff5f3 !important; }
 .gd-h-split .gd-h-t > span { color: var(--muted, #6e6b66); font-weight: 500; font-size: .9rem; }
 .gd-tile.sup { border-style: dashed; background: #fffaf0; }
 .gd-h-split > .gd-h-t { color: inherit; font-weight: 700; font-size: inherit; }
+/* خامات: تسليم بدون رقم QR */
+.gd-raw { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 0; border: 2px dashed #c9a46a; background: #fff; color: #7a5a1e;
+  border-radius: 12px; padding: 6px 16px; font-weight: 800; font-size: 1.05rem; line-height: 1.2; cursor: pointer; }
+.gd-raw small { font-size: .7rem; font-weight: 600; opacity: .75; }
+.gd-raw.on { border-style: solid; background: #a8844a; color: #fff; }
+.gd-raw-t { font-size: .8rem; color: #7a5a1e; background: #f6ecd9; border-radius: 6px; padding: 0 6px; }

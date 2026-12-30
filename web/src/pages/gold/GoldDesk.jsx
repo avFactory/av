@@ -222,7 +222,7 @@ function PartyView({ id, onPrintCfg }) {
 
       {last && (
         <div className={`gd-last ${last.dir}`}>
-          <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(last.weight)}</b>{last.karat ? ` · عيار ${karatLabel(last)}` : ''} — رقم <b dir="ltr">{moveCode(last)}</b></div>
+          <div>✓ {last.dir === 'in' ? 'تم الاستلام' : 'تم التسليم'}: <b>{g(last.weight)}</b>{last.karat ? ` · عيار ${karatLabel(last)}` : ''} — {last.details?.raw ? <b>خامات (بدون رقم QR)</b> : <>رقم <b dir="ltr">{moveCode(last)}</b></>}</div>
           <div className="hrow gap">
             <Btn size="sm" onClick={() => print(last)}>🖨 طباعة الباركود</Btn>
             {canVoid(last) && <Btn size="sm" kind="ghost" onClick={() => setVoidM(last)}>إلغاء</Btn>}
@@ -248,7 +248,7 @@ function PartyView({ id, onPrintCfg }) {
               {[...st.moves].reverse().map((m) => (
                 <tr key={m.id} className={m.voided_at ? 'gd-void' : m.dir === 'opening' || m.dir === 'adjust' ? 'gd-adj' : ''}>
                   <td dir="ltr" className="text-nowrap">{m.no}</td>
-                  <td dir="ltr" className="text-nowrap">{m.lot ? <b className="gd-lot" title={m.src_lot ? `استلام جزئي من ${moveCode({ lot: m.src_lot })}` : ''}>{moveCode(m)}{m.src_lot ? '*' : ''}</b> : ''}</td>
+                  <td dir="ltr" className="text-nowrap">{m.lot ? <b className="gd-lot" title={m.src_lot ? `استلام جزئي من ${moveCode({ lot: m.src_lot })}` : ''}>{moveCode(m)}{m.src_lot ? '*' : ''}</b> : m.details?.raw ? <span className="gd-raw-t">خامات</span> : ''}</td>
                   <td className="text-nowrap small">{fmtDT(m.created_at)}</td>
                   <td className="num out">{m.dir === 'out' ? fmtW(m.weight) : m.dir !== 'in' && m.weight > 0 ? fmtW(m.weight) : ''}</td>
                   <td className="num in">{m.dir === 'in' ? fmtW(m.weight) : m.dir !== 'out' && m.weight < 0 ? fmtW(-m.weight) : ''}</td>
@@ -324,6 +324,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [refMove, setRefMove] = useState(null);
   const [trOpen, setTrOpen] = useState(false);
   const [partial, setPartial] = useState(false);
+  const [raw, setRaw] = useState(false);
   const [cam, setCam] = useState(false);
   const [trQ, setTrQ] = useState('');
   const { data: all } = useFetch(trOpen ? '/gold-desk/parties' : null);
@@ -373,9 +374,9 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       if (!lines.length) throw new Error('لا يوجد وزن ذهب بعد خصم الأحجار');
       const one = lines.length === 1 ? lines[0] : null;
       const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight: one ? one.weight : gold.toFixed(3), karat: (one || lines[0]).karat || null,
-        karats: one ? undefined : lines, partial: canPartial && partial, task: task || null, pieces,
+        karats: one ? undefined : lines, partial: canPartial && partial, raw: dir === 'out' && !refMove && raw, task: task || null, pieces,
         note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...stonesPayload(st) });
-      setPartial(false); setWeight(''); setExtra([]); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
+      setPartial(false); setRaw(false); setWeight(''); setExtra([]); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
       (dir === 'in' ? codeRef : ref).current?.focus();
       onSaved(r);
     }, to ? `تم الاستلام والتحويل إلى ${to.name}` : dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
@@ -398,6 +399,13 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
           <b>{party.name}</b>
           <span className="gd-who-en" dir="ltr">{dir === 'out' ? 'Deliver to' : 'Receive from'} {nameEn(party)}</span>
         </span>
+        {dir === 'out' && !refMove && (
+          <button type="button" className={`gd-raw ${raw ? 'on' : ''}`} onClick={() => setRaw((v) => !v)}
+            title="خامات يستهلكها العامل على دفعات: تُسجَّل عليه ويُطبع ملصقها بدون رقم QR">
+            {raw ? '✓ ' : ''}خامات
+            <small>{raw ? 'بدون رقم QR' : 'تسجيل بدون رقم'}</small>
+          </button>
+        )}
         {(
           <span className="gd-scanf">
             <small>{dir === 'in' ? 'امسح QR القطعة (اختياري)' : 'امسح QR القطعة إن كان عليها ملصق (اختياري)'}</small>
