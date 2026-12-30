@@ -17,7 +17,8 @@ const KIND = { worker: 'عامل', machine: 'مكينة' };
 const STONES = [['zircon_g', 'زركون', 'جم'], ['stone_g', 'حجر', 'جم'], ['pearl_g', 'لؤلؤ', 'جم'], ['diamond_ct', 'ألماس', 'قيراط']];
 const stonesText = (m) => {
   const st = STONES.filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u === 'قيراط' ? 'ct' : 'g'}`);
-  return st.length ? `${st.join(' · ')} (مع الذهب ${fmtW(m.gross ?? m.weight)}g)` : '';
+  const tot = m.gross ?? m.weight;
+  return st.length ? `${st.join(' · ')}${tot != null ? ` (مع الذهب ${fmtW(tot)}g)` : ''}` : '';
 };
 /** الوزن الإجمالي المسجل على العامل (الذهب + الأحجار) */
 const grossOf = (m) => m.gross ?? m.weight;
@@ -205,7 +206,7 @@ function PartyView({ id, onPrintCfg }) {
 
       <div className="gd-stats">
         <div className="em"><span>الذهب عند {p.kind === 'machine' ? 'المكينة' : 'العامل'} الآن</span><b>{g(p.balance)}</b></div>
-        <div><span>العجز الطبيعي المسموح</span><b>{g(p.normal)}</b><small>{p.last_close_at ? `منذ جرد ${fmtDT(p.last_close_at)}` : 'منذ البداية'}</small></div>
+        <div><span>الوزن القائم عنده (إجمالي)</span><b>{g(p.gross_balance)}</b><small>الذهب مع الزركون والأحجار واللؤلؤ والألماس</small></div>
         <div><span>عليه في الفترة (تسليم)</span><b>{g(st.totals.out)}</b></div>
         <div><span>له في الفترة (استلام)</span><b>{g(st.totals.in)}</b></div>
         {stonesText(st.stones_balance) && <div><span>الأحجار عنده الآن</span><b className="small-b">{stonesText(st.stones_balance)}</b></div>}

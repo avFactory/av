@@ -1489,10 +1489,13 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     }
     // تصحيح العمليات القديمة: الوزن كان إجمالياً (ذهب + أحجار) → يصبح ذهباً فقط، مرة واحدة
     {
+      const gd = async () => { const x = (await call('GET', '/gold-desk/parties')).data.find((y) => y.id === p.id); return x.gross_balance - x.balance; };
+      const g0 = await gd();
       const o = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '10', zircon_g: '1', diamond_ct: '2.5' })).data.move;
       const pv = (await call('GET', '/gold-desk/fix-gold/preview')).data.find((x) => x.id === o.id);
       assert.deepEqual([pv.weight, pv.stones, pv.gold], [10, 1.5, 8.5]);
       assert.equal((await call('GET', `/gold-desk/fix-gold/preview?before=2000-01-01`)).data.length, 0);
+      assert.equal(Math.round(((await gd()) - g0) * 1000) / 1000, 1.5, 'الوزن القائم = الذهب + الأحجار');
       assert.equal((await call('POST', '/gold-desk/fix-gold', { ids: [o.id] })).data.fixed, 1);
       const after = (await call('GET', `/gold-desk/moves/lookup?code=${o.lot}`)).data;
       assert.deepEqual([after.weight, after.gross, after.details.gold_fix.old_weight], [8.5, 10, 10]);

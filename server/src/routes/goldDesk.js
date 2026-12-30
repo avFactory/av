@@ -101,7 +101,7 @@ async function gramPrice(db) {
 const PARTIES_SQL = `
   select p.id, p.name, p.name_en, p.kind, p.code, p.task_id, p.loss_pct::float, p.note, p.active, p.user_id,
     t.name as task_name, t.loss_pct::float as task_loss,
-    coalesce(b.balance, 0)::float as balance, coalesce(b.normal, 0)::float as normal, b.last_at, coalesce(b.today, 0)::int as today,
+    coalesce(b.balance, 0)::float as balance, coalesce(b.gross_balance, 0)::float as gross_balance, coalesce(b.normal, 0)::float as normal, b.last_at, coalesce(b.today, 0)::int as today,
     lc.created_at as last_close_at,
     (select coalesce(sum(o.weight), 0) from gd_moves o where o.party_id = p.id and o.dir = 'opening' and o.voided_at is null)::float as opening
   from gd_parties p
@@ -109,6 +109,7 @@ const PARTIES_SQL = `
   left join lateral (select c.created_at from gd_closings c where c.party_id = p.id order by c.id desc limit 1) lc on true
   left join lateral (
     select sum(${DELTA}) as balance,
+      sum(case m.dir when 'out' then m.gross when 'in' then -m.gross else m.weight end) as gross_balance,
       sum(case when m.dir = 'in' and m.created_at > coalesce(lc.created_at, '-infinity') then m.weight * m.loss_pct / 100 else 0 end) as normal,
       max(m.created_at) filter (where m.dir in ('out', 'in')) as last_at,
       count(*) filter (where m.dir in ('out', 'in') and ${LOCAL('m.created_at')}::date = ${TODAY}) as today
