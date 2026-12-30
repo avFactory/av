@@ -368,6 +368,7 @@ r.get('/lots', USE, async (req, res) => {
   const status = oneOf(req.query.status || 'open', ['open', 'done', 'all'], 'الحالة');
   const q = String(req.query.q || '').trim().replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/^GD-?/i, '');
   const num = /^\d{1,9}$/.test(q) ? Number(q) : null;
+  const sort = oneOf(req.query.sort || 'asc', ['asc', 'desc', 'recent'], 'الترتيب');
   const rows = await many(`with l as (
       select lot, max(id) filter (where voided_at is null) last_id, min(id) filter (where voided_at is null) first_id, count(*) filter (where voided_at is null)::int as moves
       from gd_moves where lot is not null group by lot)
@@ -378,7 +379,8 @@ r.get('/lots', USE, async (req, res) => {
     where ($1 = 'all' or ($1 = 'open') = (m.dir = 'out'))
       and ($2 = '' or l.lot = $3::int or p.name ilike '%' || $2 || '%' or coalesce(f.note, '') ilike '%' || $2 || '%'
            or exists (select 1 from gd_moves x join gd_parties xp on xp.id = x.party_id where x.lot = l.lot and x.voided_at is null and xp.name ilike '%' || $2 || '%'))
-    order by m.created_at desc limit 500`, [status, q, num]);
+    order by case when $4 = 'recent' then extract(epoch from m.created_at) end desc nulls last, case when $4 = 'desc' then l.lot end desc nulls last, l.lot
+    limit 1000`, [status, q, num, sort]);
   const open = (await one(`select count(*)::int n, coalesce(sum(m.gross), 0)::float g from (select max(id) filter (where voided_at is null) id from gd_moves where lot is not null group by lot) l
     join gd_moves m on m.id = l.id where m.dir = 'out'`));
   res.json({ rows, open });
