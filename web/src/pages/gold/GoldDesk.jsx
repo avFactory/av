@@ -56,6 +56,7 @@ export default function GoldDesk() {
 function Home({ onLookup, onPrintCfg }) {
   const { can } = useAuth();
   const settings = can('golddesk.parties', 'golddesk.import');
+  const toast = useToast();
   const { data: parties, error, reload } = useFetch('/gold-desk/parties', { live: ['gd_moves'] });
   const { data: sum, reload: reloadSum } = useFetch('/gold-desk/summary');
   const [q, setQ] = useState('');
@@ -64,6 +65,10 @@ function Home({ onLookup, onPrintCfg }) {
   const norm = (t) => String(t || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
   const list = (parties || []).filter((p) => !q || norm(p.name).includes(norm(q)) || String(p.code || '') === q.trim());
   const reloadAll = () => { reload(); reloadSum(); };
+  // باركود عام: يُسجَّل في عهدة المشرف نفسه حتى يُسلَّم لعامل (بمسح الباركود في تسليم العامل)
+  const general = async () => {
+    try { const mp = await api.get('/gold-desk/my-party'); nav(`/gold/${mp.id}?dir=out`); } catch (e) { toast(e.message, 'bad'); }
+  };
   const submitSearch = (e) => {
     e.preventDefault();
     if (/^(gd?)?-?\d{4,9}$/i.test(q.trim()) && !list.length) { onLookup(q.trim()); setQ(''); return; }
@@ -74,6 +79,7 @@ function Home({ onLookup, onPrintCfg }) {
       <div className="page-h">
         <div><h1>تسليم واستلام الذهب</h1><p className="text-body-secondary mb-0">اختر العامل، ثم سلّم أو استلم بالوزن — وكل وزن مستلم له ملصق باركود.</p></div>
         <div className="hrow gap wrap no-print">
+          {can('golddesk.out') && <Btn kind="primary" onClick={general}>➕ باركود عام</Btn>}
           <Btn kind="ghost" onClick={() => setModal('today')}>📋 حركات اليوم</Btn>
           <Btn kind="ghost" onClick={() => setModal('closings')}>⚖ تقارير الجرد</Btn>
           <Btn kind="ghost" onClick={onPrintCfg}>🖨 إعدادات الطباعة</Btn>
@@ -93,17 +99,17 @@ function Home({ onLookup, onPrintCfg }) {
         <input className="form-control form-control-lg" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث باسم العامل أو رقمه، أو امسح باركود الوزن" autoFocus />
       </form>
       {!parties ? <Loader /> : !list.length ? <Empty>{q ? 'لا يوجد عامل بهذا الاسم' : 'لا يوجد عمال — أضفهم من «العمال والمهن» أو استورد ملف الإكسل'}</Empty> : (
-        ['worker', 'machine'].map((k) => {
+        ['supervisor', 'worker', 'machine'].map((k) => {
           const items = list.filter((p) => p.kind === k);
           if (!items.length) return null;
           return (
             <section key={k} className="mb-4">
-              <h2 className="gd-h">{k === 'worker' ? 'العمال' : 'المكائن'} <span>{items.length}</span></h2>
+              <h2 className="gd-h">{k === 'worker' ? 'العمال' : k === 'machine' ? 'المكائن' : 'عهدة المشرفين (باركودات عامة)'} <span>{items.length}</span></h2>
               <div className="gd-tiles">
                 {items.map((p) => (
                   <Link key={p.id} to={`/gold/${p.id}`} className="gd-tile">
                     <div className="gd-tile-top"><b>{p.name}</b>{p.code && <span className="gd-code">{p.code}</span>}</div>
-                    <div className="gd-tile-task">{p.task_name || (k === 'machine' ? 'مكينة' : '—')}</div>
+                    <div className="gd-tile-task">{p.task_name || (k === 'machine' ? 'مكينة' : k === 'supervisor' ? 'عهدة مشرف' : '—')}</div>
                     <div className={`gd-tile-bal ${p.balance < 0 ? 'neg' : ''}`}>{fmtW(p.balance)} <small>جم</small></div>
                     <div className="gd-tile-foot">{p.today ? `اليوم ${p.today} حركة` : p.last_at ? `آخر حركة ${fmtDT(p.last_at)}` : 'لا حركات'}</div>
                   </Link>
@@ -164,7 +170,7 @@ function PartyView({ id, onPrintCfg }) {
     // الطباعة التلقائية: إعداد مستقل للاستلام (auto) وللتسليم (autoOut)
     const c = loadLabelCfg();
     // يُطبع الباركود فقط عند صدور رقم جديد؛ الحركة على باركود موجود (ممسوح أو محوّل) لا تطبع ملصقاً ثانياً
-    const list = [move].filter((m) => !m.ref_id && (m.dir === 'in' ? c.auto : c.autoOut) !== false);
+    const list = [move].filter((m) => (m.fresh ?? !m.ref_id) && (m.dir === 'in' ? c.auto : c.autoOut) !== false);
     if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
@@ -228,13 +234,14 @@ function PartyView({ id, onPrintCfg }) {
         </div>
         <div className="table-responsive">
           <table className="table align-middle mb-0 gd-table">
-            <thead><tr><th>الرقم</th><th>التاريخ</th><th className="num">عليه</th><th className="num">له</th><th className="num">الرصيد</th><th>العيار</th><th>المهنة</th><th>القطع</th><th>الأحجار</th><th>ملاحظة</th><th>بواسطة</th><th /></tr></thead>
+            <thead><tr><th>الرقم</th><th>الباركود</th><th>التاريخ</th><th className="num">عليه</th><th className="num">له</th><th className="num">الرصيد</th><th>العيار</th><th>المهنة</th><th>القطع</th><th>الأحجار</th><th>ملاحظة</th><th>بواسطة</th><th /></tr></thead>
             <tbody>
-              {!st.moves.length && <tr><td colSpan={12} className="text-center text-body-secondary py-4">لا حركات في هذه الفترة</td></tr>}
+              {!st.moves.length && <tr><td colSpan={13} className="text-center text-body-secondary py-4">لا حركات في هذه الفترة</td></tr>}
               {/* الأحدث أولاً (الرصيد الجاري محسوب بالترتيب الزمني) */}
               {[...st.moves].reverse().map((m) => (
                 <tr key={m.id} className={m.voided_at ? 'gd-void' : m.dir === 'opening' || m.dir === 'adjust' ? 'gd-adj' : ''}>
                   <td dir="ltr" className="text-nowrap">{m.no}</td>
+                  <td dir="ltr" className="text-nowrap">{m.lot ? <b className="gd-lot" title={m.src_lot ? `استلام جزئي من ${moveCode({ lot: m.src_lot })}` : ''}>{moveCode(m)}{m.src_lot ? '*' : ''}</b> : ''}</td>
                   <td className="text-nowrap small">{fmtDT(m.created_at)}</td>
                   <td className="num out">{m.dir === 'out' ? fmtW(m.weight) : m.dir !== 'in' && m.weight > 0 ? fmtW(m.weight) : ''}</td>
                   <td className="num in">{m.dir === 'in' ? fmtW(m.weight) : m.dir !== 'out' && m.weight < 0 ? fmtW(-m.weight) : ''}</td>
@@ -251,9 +258,9 @@ function PartyView({ id, onPrintCfg }) {
                   </td>
                 </tr>
               ))}
-            {from && <tr className="gd-open"><td colSpan={4}>الرصيد السابق (قبل {from})</td><td className="num"><b>{fmtW(st.opening)}</b></td><td colSpan={7} /></tr>}
+            {from && <tr className="gd-open"><td colSpan={5}>الرصيد السابق (قبل {from})</td><td className="num"><b>{fmtW(st.opening)}</b></td><td colSpan={7} /></tr>}
             </tbody>
-            <tfoot><tr><th colSpan={2}>الإجمالي</th><th className="num">{fmtW(st.totals.out)}</th><th className="num">{fmtW(st.totals.in)}</th><th className="num">{fmtW(st.closing)}</th><th colSpan={7} className="small text-body-secondary fw-normal">العجز الطبيعي للمستلم في الفترة: {g(st.totals.normal)}</th></tr></tfoot>
+            <tfoot><tr><th colSpan={3}>الإجمالي</th><th className="num">{fmtW(st.totals.out)}</th><th className="num">{fmtW(st.totals.in)}</th><th className="num">{fmtW(st.closing)}</th><th colSpan={7} className="small text-body-secondary fw-normal">العجز الطبيعي للمستلم في الفترة: {g(st.totals.normal)}</th></tr></tfoot>
           </table>
         </div>
       </div>
@@ -309,6 +316,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
   const [code, setCode] = useState('');
   const [refMove, setRefMove] = useState(null);
   const [trOpen, setTrOpen] = useState(false);
+  const [partial, setPartial] = useState(false);
   const [cam, setCam] = useState(false);
   const [trQ, setTrQ] = useState('');
   const { data: all } = useFetch(trOpen ? '/gold-desk/parties' : null);
@@ -324,7 +332,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       const m = await api.get(`/gold-desk/moves/lookup?code=${encodeURIComponent(c)}`);
       if (m.voided_at) throw new Error('هذه الحركة ملغاة');
       if (dir === 'in' && !(m.dir === 'out' && m.party_id === party.id)) toast(m.dir === 'out' ? `انتبه: هذا الباركود مسلّم إلى ${m.party_name} وليس ${party.name}` : `انتبه: هذا الباركود مستلم من ${m.party_name} ولم يُسلَّم لـ ${party.name}`, 'bad');
-      if (dir === 'out' && m.dir === 'out') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
+      if (dir === 'out' && m.dir === 'out' && m.party_kind !== 'supervisor') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
       setRefMove(m); setCode('');
       const ks = m.details?.karats;
       setWeight(String(m.gross ?? m.weight));
@@ -335,6 +343,14 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       // الملاحظة تنتقل مع القطعة (بدون «محوّل من …») ويمكن تعديلها
       setNote(String(m.note || '').replace(/\s*—\s*محوّل من .*$/, ''));
       setSt(stonesFromMove(m));
+      setPartial(false);
+      // بعد استلام جزئي سابق: يُعبّأ الباقي عند العامل
+      const h = m.holding;
+      if (dir === 'in' && h && h.parts > 0) {
+        setWeight(String(h.gross)); setExtra([]); setPieces(h.pieces != null ? String(h.pieces) : '');
+        setSt({ ...emptyStones(), zircon_g: h.zircon_g ? String(h.zircon_g) : '', stone_g: h.stone_g ? String(h.stone_g) : '',
+          pearl: { ...emptyStones().pearl, g2: h.pearl_g ? String(h.pearl_g) : '' }, diaTotal: h.diamond_ct ? String(h.diamond_ct) : '' });
+      }
       setTimeout(() => ref.current?.select?.() || ref.current?.focus(), 0);
     });
   };
@@ -350,14 +366,18 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       if (!lines.length) throw new Error('لا يوجد وزن ذهب بعد خصم الأحجار');
       const one = lines.length === 1 ? lines[0] : null;
       const r = await api.post('/gold-desk/moves', { party_id: party.id, dir, weight: one ? one.weight : gold.toFixed(3), karat: (one || lines[0]).karat || null,
-        karats: one ? undefined : lines, task: task || null, pieces,
+        karats: one ? undefined : lines, partial: canPartial && partial, task: task || null, pieces,
         note, ref_id: refMove?.id || null, transfer_to: to?.id || null, ...stonesPayload(st) });
-      setWeight(''); setExtra([]); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
+      setPartial(false); setWeight(''); setExtra([]); setPieces(''); setNote(''); setRefMove(null); setSt(emptyStones());
       (dir === 'in' ? codeRef : ref).current?.focus();
       onSaved(r);
     }, to ? `تم الاستلام والتحويل إلى ${to.name}` : dir === 'in' ? 'تم الاستلام' : 'تم التسليم');
   };
-  const diff = refMove && weight !== '' ? Math.round((gold - refMove.weight) * 1000) / 1000 : null;
+  // الاستلام من باركود عند العامل: الباقي عنده، والاستلام الجزئي يعطي الجزء المستلم باركوداً جديداً
+  const hold = dir === 'in' && refMove?.dir === 'out' && refMove.party_id === party.id ? refMove.holding : null;
+  const canPartial = !!hold;
+  useEffect(() => { if (hold?.pieces && pieces !== '' && Number(pieces) < hold.pieces) setPartial(true); }, [pieces]); // eslint-disable-line react-hooks/exhaustive-deps
+  const diff = refMove && weight !== '' && !partial ? Math.round((gold - (hold ? hold.weight : refMove.weight)) * 1000) / 1000 : null;
   const targets = (all || []).filter((x) => x.active && x.id !== party.id && (!trQ || x.name.includes(trQ.trim()) || nameEn(x).toLowerCase().includes(trQ.trim().toLowerCase()) || (x.code || '').includes(trQ.trim())));
 
   // الوزن الإجمالي = الذهب + الزركون + الحجر + اللؤلؤ + الألماس (القيراط = 0.2 جم)
@@ -382,9 +402,15 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
             {cam && <CameraScanner onClose={() => setCam(false)} onScan={(c) => { setCam(false); scan(null, c); }} />}
             {refMove && (
               <span className="gd-ref">
-                رقم <b dir="ltr">{moveCode(refMove)}</b> · الذهب السابق {fmtW(refMove.weight)}
+                رقم <b dir="ltr">{moveCode(refMove)}</b> · {hold ? <>الباقي عند العامل {fmtW(hold.weight)}{hold.pieces != null ? ` · ${hold.pieces} قطعة` : ''}</> : <>الذهب السابق {fmtW(refMove.weight)}</>}
                 {diff !== null && diff !== 0 && <b className={diff > 0 ? 'up' : 'down'}> · {diff > 0 ? 'زيادة' : 'نقص'} {fmtW(Math.abs(diff))}</b>}
-                <button type="button" className="btn-x" title="إلغاء الربط" onClick={() => setRefMove(null)}>×</button>
+                <button type="button" className="btn-x" title="إلغاء الربط" onClick={() => { setRefMove(null); setPartial(false); }}>×</button>
+              </span>
+            )}
+            {canPartial && (
+              <span className={`gd-partial ${partial ? 'on' : ''}`}>
+                <label><input type="checkbox" className="form-check-input" checked={partial} onChange={(e) => setPartial(e.target.checked)} /> استلام جزئي — الباقي يبقى عند العامل</label>
+                {partial && <small>يبقى عند العامل: <b dir="ltr">{fmtW(Math.max(0, hold.weight - gold))}</b> ذهب{hold.pieces != null && pieces !== '' ? ` · ${Math.max(0, hold.pieces - Number(pieces))} قطعة` : ''} — والمستلم يأخذ باركوداً جديداً</small>}
               </span>
             )}
           </span>

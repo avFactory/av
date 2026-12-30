@@ -13,7 +13,7 @@ import { audit } from '../lib/audit.js';
 import { sendXlsx } from '../lib/xlsx.js';
 
 const r = Router();
-const ALL = ['golddesk.reset', 'golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'];
+const ALL = ['golddesk.loss', 'golddesk.reset', 'golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'];
 /** العرض متاح لمن لديه أي صلاحية في الصفحة */
 const USE = requirePerm(...ALL);
 const PARTIES = requirePerm('golddesk.parties');
@@ -120,7 +120,7 @@ async function partyRow(db, id) {
   return p;
 }
 
-const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.gross::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.ref_id, m.lot, m.details, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
+const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.gross::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.ref_id, m.lot, m.src_lot, m.details, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
   m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by`;
 const MOVE_FROM = `from gd_moves m left join users u on u.id = m.created_by left join users vu on vu.id = m.voided_by`;
 
@@ -254,6 +254,21 @@ r.put('/tasks', PARTIES, async (req, res) => {
 });
 
 // ------------------------------------------------------------------ الحركات
+/** ما بقي من الباركود عند الجهة في الجولة الحالية (منذ آخر استلام كامل): المسلَّم − المستلم جزئياً */
+const STONE_KEYS = ['zircon_g', 'stone_g', 'pearl_g', 'diamond_ct'];
+async function holdingOf(db, lot, partyId) {
+  const h = (await db.query(`with b as (select coalesce(max(id), 0) b from gd_moves where party_id=$2 and dir='in' and lot=$1 and src_lot is null and voided_at is null)
+    select ${['weight', 'pieces', ...STONE_KEYS].map((k) => `coalesce(sum(case when m.dir='out' then m.${k} else -m.${k} end), 0)::float as ${k}`).join(', ')},
+      coalesce(sum(m.pieces) filter (where m.dir='out'), 0)::int as out_pieces, count(*) filter (where m.dir='in')::int as parts
+    from gd_moves m, b where m.party_id=$2 and m.voided_at is null and m.id > b.b
+      and ((m.dir='out' and m.lot=$1) or (m.dir='in' and m.src_lot=$1))`, [lot, partyId])).rows[0];
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const out = { weight: r3(h.weight), pieces: h.out_pieces ? h.pieces : null, parts: h.parts };
+  for (const k of STONE_KEYS) out[k] = r3(h[k]);
+  out.gross = r3(out.weight + out.zircon_g + out.stone_g + out.pearl_g + r3(out.diamond_ct * 0.2));
+  return out;
+}
+
 /** تسليم للعامل (out = عليه) أو استلام منه (in = له) */
 r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) => {
   const b = req.body;
@@ -288,7 +303,7 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     if (transferTo === partyId) throw bad('لا يمكن التحويل لنفس العامل');
     if (!has(req, 'golddesk.out')) throw forbidden('ليست لديك صلاحية تسليم الذهب لعامل آخر');
   }
-  const insertMove = async (db, pid, d, { task: wanted, note: nt, ref, lot }) => {
+  const insertMove = async (db, pid, d, { task: wanted, note: nt, ref, lot, srcLot = null, vals = null }) => {
     const p = (await db.query('select p.*, t.name tname, t.loss_pct tloss from gd_parties p left join gd_tasks t on t.id=p.task_id where p.id=$1 for update of p', [pid])).rows[0];
     if (!p) throw notFound('العامل غير موجود');
     if (!p.active) throw conflict(`${p.name} موقوف`);
@@ -301,26 +316,50 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     }
     // نسبة خاصة بالعامل/المكينة تتقدم على نسبة المهنة
     if (p.loss_pct !== null) pct = Number(p.loss_pct);
-    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct, ref_id, lot, details)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`, [pid, d, weight, karat, task, d === 'in' ? pct : 0, pieces, nt, req.user.id, ...stones, ref, lot, details])).rows[0];
+    const v = vals || { weight, karat, pieces, stones, details };
+    const m = (await db.query(`insert into gd_moves(party_id, dir, weight, karat, task, loss_pct, pieces, note, created_by, zircon_g, stone_g, pearl_g, diamond_ct, ref_id, lot, details, src_lot)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id`, [pid, d, v.weight, v.karat, task, d === 'in' ? pct : 0, v.pieces, nt, req.user.id, ...v.stones, ref, lot, v.details, srcLot])).rows[0];
     await audit(db, req, d === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
     return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
   };
-  const { move, transfer } = await tx(async (db) => {
+  const { move, transfer, auto } = await tx(async (db) => {
     // الباركود (lot): يُورث من الحركة الممسوحة، وإلا يصدر رقم جديد
-    let lot;
+    let lot, srcLot = null, fresh = false, auto = null;
+    const partial = dir === 'in' && refId && (b.partial === true || b.partial === 'true');
     if (refId) {
       const r0 = (await db.query('select dir, lot, voided_at from gd_moves where id=$1', [refId])).rows[0];
       if (!r0 || r0.voided_at || !['out', 'in'].includes(r0.dir) || !r0.lot) throw bad('الباركود غير صالح');
       lot = r0.lot;
-    } else lot = Number((await db.query("select nextval('gd_lot_no') n")).rows[0].n);
-    const mv = await insertMove(db, partyId, dir, { task: str(b.task, 'المهنة', { max: 60 }), note, ref: refId, lot });
+      await db.query('select pg_advisory_xact_lock(hashtext($1))', [`gdlot:${lot}`]);
+      if (partial) {
+        // استلام جزئي: الجزء المستلم باركود جديد، والأصلي يبقى عند العامل بالباقي
+        const h = await holdingOf(db, lot, partyId);
+        if (!(h.weight > 0)) throw bad('لا يوجد باقٍ من هذا الباركود عند هذه الجهة');
+        if (Number(weight) >= h.weight - 1e-9 && (h.pieces == null || !pieces || Number(pieces) >= h.pieces)) throw bad('الوزن المستلم يساوي الباقي أو أكثر — استخدم الاستلام الكامل');
+        if (h.pieces != null && pieces != null && Number(pieces) > h.pieces) throw bad(`الباقي عند العامل ${h.pieces} قطعة فقط`);
+        srcLot = lot; lot = Number((await db.query("select nextval('gd_lot_no') n")).rows[0].n); fresh = true;
+      } else if (dir === 'out') {
+        // باركود في عهدة مشرف: يُستلم منه تلقائياً بنفس الباقي ثم يُسلَّم للعامل
+        const last = (await db.query(`select m.dir, m.party_id, p.kind from gd_moves m join gd_parties p on p.id=m.party_id
+          where m.lot=$1 and m.voided_at is null order by m.id desc limit 1`, [lot])).rows[0];
+        if (last?.dir === 'out' && last.kind === 'supervisor' && last.party_id !== partyId) {
+          const h = await holdingOf(db, lot, last.party_id);
+          if (h.weight > 0) {
+            const src = (await db.query('select karat, details from gd_moves where id=$1', [refId])).rows[0];
+            auto = await insertMove(db, last.party_id, 'in', { task: null, note: 'تحويل من عهدة المشرف', ref: refId, lot,
+              vals: { weight: h.weight.toFixed(3), karat: src.karat, pieces: h.pieces, stones: STONE_KEYS.map((k) => (h[k] > 0 ? h[k].toFixed(3) : null)), details: src.details } });
+          }
+        }
+      }
+    } else { lot = Number((await db.query("select nextval('gd_lot_no') n")).rows[0].n); fresh = true; }
+    const mv = await insertMove(db, partyId, dir, { task: str(b.task, 'المهنة', { max: 60 }), note, ref: refId, lot, srcLot });
+    mv.fresh = fresh;
     await diamondStock(db, req, mv, details, { fromStock: dir === 'out' && !refId, back: b.diamond_return === true || b.diamond_return === 'true' });
     // «استلم وحوّل»: نفس الوزن ونفس الباركود يُسلَّم مباشرة لعامل/مكينة أخرى
     const tr = transferTo ? await insertMove(db, transferTo, 'out', { task: null, note: `${note ? `${note} — ` : ''}محوّل من ${mv.party_name}`, ref: mv.id, lot }) : null;
-    return { move: mv, transfer: tr };
+    return { move: mv, transfer: tr, auto };
   });
-  res.json({ move, transfer, party: await partyRow(pool, partyId) });
+  res.json({ move, transfer, auto, party: await partyRow(pool, partyId) });
 });
 
 /** إلغاء حركة خاطئة (لا حذف): صاحب الحركة خلال 15 دقيقة، أو من لديه صلاحية الإدارة */
@@ -360,7 +399,53 @@ r.get('/moves/lookup', USE, async (req, res) => {
     m = await one(`${sel} where m.lot=$1 and m.voided_at is null order by m.id desc limit 1`, [Number(mm[1])]);
   }
   if (!m) throw notFound(`لا توجد حركة بالباركود ${code}`);
+  if (m.dir === 'out' && m.lot && !m.voided_at) m.holding = await holdingOf(pool, m.lot, m.party_id);
   res.json(m);
+});
+
+/** عهدة المشرف للباركود العام: جهة خاصة به تُنشأ عند أول استخدام */
+r.get('/my-party', requirePerm('golddesk.out'), async (req, res) => {
+  let p = await one("select id from gd_parties where user_id=$1 and kind='supervisor'", [req.user.id]);
+  if (!p) {
+    const name = `عهدة ${req.user.full_name || req.user.username}`;
+    p = await one("insert into gd_parties(name, kind, user_id) values ($1,'supervisor',$2) on conflict do nothing returning id", [name, req.user.id])
+      || await one('select id from gd_parties where lower(name)=lower($1)', [name]);
+    if (p) await pool.query("update gd_parties set kind='supervisor', user_id=$2 where id=$1", [p.id, req.user.id]);
+  }
+  res.json(await partyRow(pool, p.id));
+});
+
+/** كشف عجز العمال بالباركود (للإدارة): لكل استلام كامل لباركود = المسلَّم في الجولة − المستلم (الأجزاء + الأخير) */
+r.get('/loss', requirePerm('golddesk.loss'), async (req, res) => {
+  const from = dateArg(req.query.from, 'من'), to = dateArg(req.query.to, 'إلى');
+  const party = req.query.party ? int(req.query.party, 'العامل') : null;
+  const rows = await many(`select c.id, c.no, c.lot, c.party_id, p.name as party_name, p.kind as party_kind, c.task, c.loss_pct::float, c.created_at, c.pieces, c.note,
+      x.out_w::float, x.in_w::float, x.parts, x.first_at, x.out_pieces
+    from gd_moves c join gd_parties p on p.id=c.party_id
+    cross join lateral (select coalesce(max(id), 0) b from gd_moves z where z.party_id=c.party_id and z.dir='in' and z.lot=c.lot and z.src_lot is null and z.voided_at is null and z.id < c.id) bb
+    cross join lateral (select coalesce(sum(y.weight) filter (where y.dir='out' and y.lot=c.lot), 0) out_w,
+        coalesce(sum(y.weight) filter (where y.dir='in' and y.src_lot=c.lot), 0) + c.weight in_w,
+        count(*) filter (where y.dir='in' and y.src_lot=c.lot)::int parts, min(y.created_at) filter (where y.dir='out') first_at,
+        sum(y.pieces) filter (where y.dir='out' and y.lot=c.lot)::int out_pieces
+      from gd_moves y where y.party_id=c.party_id and y.voided_at is null and y.id > bb.b and y.id <= c.id and (y.lot=c.lot or y.src_lot=c.lot)) x
+    where c.dir='in' and c.lot is not null and c.src_lot is null and c.voided_at is null and p.kind <> 'supervisor' and x.out_w > 0
+      and ($1::date is null or ${LOCAL('c.created_at')}::date >= $1::date) and ($2::date is null or ${LOCAL('c.created_at')}::date <= $2::date)
+      and ($3::int is null or c.party_id = $3)
+    order by c.created_at desc limit 2000`, [from, to, party]);
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  for (const x of rows) {
+    x.loss = r3(x.out_w - x.in_w);
+    x.loss_pct_actual = x.out_w ? Math.round((x.loss / x.out_w) * 10000) / 100 : 0;
+    x.allowed = r3((x.in_w * (x.loss_pct || 0)) / 100);
+    x.excess = r3(x.loss - x.allowed);
+  }
+  const by = new Map();
+  for (const x of rows) {
+    const t = by.get(x.party_id) || { party_id: x.party_id, party_name: x.party_name, count: 0, out_w: 0, in_w: 0, loss: 0, allowed: 0, excess: 0 };
+    t.count++; for (const k of ['out_w', 'in_w', 'loss', 'allowed', 'excess']) t[k] = r3(t[k] + x[k]);
+    by.set(x.party_id, t);
+  }
+  res.json({ rows, parties: [...by.values()].sort((a, b) => b.loss - a.loss) });
 });
 
 /** قائمة الباركودات (القطع): آخر حالة لكل قطعة، مع فلتر «عند العمال/مستلمة/الكل» والبحث بالرقم أو الاسم أو الملاحظة */
@@ -391,10 +476,11 @@ r.get('/lots', USE, async (req, res) => {
 r.get('/lots/:lot', USE, async (req, res) => {
   const lot = int(req.params.lot, 'رقم القطعة');
   const moves = await many(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id
-    where m.lot=$1 order by m.id`, [lot]);
+    where m.lot=$1 or m.src_lot=$1 order by m.id`, [lot]);
   if (!moves.length) throw notFound(`لا توجد قطعة بالرقم ${String(lot).padStart(6, '0')}`);
-  const live = moves.filter((m) => !m.voided_at);
+  const live = moves.filter((m) => !m.voided_at && m.lot === lot);
   const last = live[live.length - 1] || null;
+  if (last?.dir === 'out') last.holding = await holdingOf(pool, lot, last.party_id);
   const stages = await many(`select g.id, g.stage, g.created_at, u.full_name as by_name from gd_lot_stages g left join users u on u.id=g.created_by
     where g.lot=$1 order by g.id desc`, [lot]);
   res.json({ lot, moves, last, holder: last?.dir === 'out' ? { id: last.party_id, name: last.party_name, kind: last.party_kind } : null, stage: stages[0] || null, stages });
@@ -461,9 +547,9 @@ r.get('/parties/:id/statement.xlsx', USE, async (req, res) => {
   const from = dateArg(req.query.from, 'من'), to = dateArg(req.query.to, 'إلى');
   const s = await statement(pool, int(req.params.id), from, to);
   const fmt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', hour12: false }).replace(',', '');
-  const rows = s.moves.map((m) => ({ ...m, at: fmt(m.created_at), kind: DIRS[m.dir], o: m.dir === 'out' ? m.weight : m.dir !== 'in' && m.weight > 0 ? m.weight : '',
+  const rows = s.moves.map((m) => ({ ...m, at: fmt(m.created_at), kind: DIRS[m.dir], code: m.lot ? String(m.lot).padStart(6, '0') : '', from_code: m.src_lot ? String(m.src_lot).padStart(6, '0') : '', o: m.dir === 'out' ? m.weight : m.dir !== 'in' && m.weight > 0 ? m.weight : '',
     i: m.dir === 'in' ? m.weight : m.dir !== 'out' && m.weight < 0 ? -m.weight : '', gross: (m.dir === 'out' || m.dir === 'in') && m.gross !== m.weight ? m.gross : '', st: m.voided_at ? `ملغاة: ${m.void_reason || ''}` : '' }));
-  await sendXlsx(res, `كشف ${s.party.name}`, [['الرقم', 'no'], ['التاريخ', 'at'], ['الحركة', 'kind'], ['عليه ذهب (تسليم)', 'o'], ['له ذهب (استلام)', 'i'], ['الرصيد (ذهب)', 'balance'], ['الوزن مع الأحجار', 'gross'],
+  await sendXlsx(res, `كشف ${s.party.name}`, [['الرقم', 'no'], ['الباركود', 'code'], ['جزء من باركود', 'from_code'], ['التاريخ', 'at'], ['الحركة', 'kind'], ['عليه ذهب (تسليم)', 'o'], ['له ذهب (استلام)', 'i'], ['الرصيد (ذهب)', 'balance'], ['الوزن مع الأحجار', 'gross'],
     ['العيار', 'karat'], ['المهنة', 'task'], ['عدد القطع', 'pieces'], ['زركون (جم)', 'zircon_g'], ['حجر (جم)', 'stone_g'], ['لؤلؤ (جم)', 'pearl_g'], ['ألماس (قيراط)', 'diamond_ct'], ['ملاحظة', 'note'], ['بواسطة', 'by_name'], ['الحالة', 'st']], rows, `gold-statement-${s.party.id}.xlsx`, {
     downloadName: `كشف-${s.party.name}.xlsx`,
     info: [['العامل', s.party.name], ['الفترة', `${from || 'البداية'} — ${to || 'اليوم'}`], ['الرصيد السابق', s.opening], ['إجمالي عليه', s.totals.out], ['إجمالي له', s.totals.in],

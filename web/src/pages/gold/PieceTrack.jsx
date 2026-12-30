@@ -65,6 +65,7 @@ function PieceInfo({ t, live, onStage }) {
       <div className="pi-sec">
         <h6>الحالة</h6>
         {row('عند', t.holder ? `${t.holder.name} (${t.holder.kind === 'machine' ? 'مكينة' : 'عامل'})` : `مستلمة من ${last.party_name}`, t.holder ? 'warn' : 'ok')}
+        {last.holding && last.holding.parts > 0 && row('الباقي عنده', `${fmtW(last.holding.weight)} جم ذهب${last.holding.pieces != null ? ` · ${last.holding.pieces} قطعة` : ''} (بعد ${last.holding.parts} سحب جزئي)`, 'warn')}
         {row('المهنة الحالية', last.task)}
         {row('آخر حركة', `${full(last.created_at)} · ${last.by_name || ''}`)}
         {row('أول تسليم', `${full(first.created_at)} إلى ${first.party_name}`)}
@@ -116,7 +117,9 @@ export default function PieceTrack({ t, onStage }) {
           <li key={m.id} className={`${m.dir} ${m.voided_at ? 'void' : ''}`}>
             <span className="pt-dot">{m.dir === 'out' ? '📤' : '📥'}</span>
             <div>
-              <b>{m.dir === 'out' ? 'تسليم إلى' : 'استلام من'} {m.party_name}</b>{m.task ? <span className="pt-task">{m.task}</span> : null}
+              <b>{m.src_lot === t.lot && m.lot !== t.lot ? `سحب جزئي من ${m.party_name}` : m.src_lot ? `استلام جزئي من ${m.party_name}` : m.dir === 'out' ? 'تسليم إلى' : 'استلام من'}{m.src_lot ? '' : ` ${m.party_name}`}</b>
+              {m.src_lot === t.lot && m.lot !== t.lot && <span className="pt-task">باركود جديد {moveCode(m)}</span>}
+              {m.src_lot && m.lot === t.lot && <span className="pt-task">من باركود {moveCode({ lot: m.src_lot })}</span>}{m.task ? <span className="pt-task">{m.task}</span> : null}
               <div className="small"><b dir="ltr">{fmtW(m.gross ?? m.weight)} g</b>{stones(m) ? ` (ذهب ${fmtW(m.weight)})` : ''}{m.karat ? ` · عيار ${karatLabel(m)}` : ''}{stones(m) ? ` · ${stones(m)}` : ''}{m.details ? ` · ${detailsText(m.details)}` : ''}</div>
               <div className="small text-body-secondary">{when(m.created_at)} · {m.by_name || ''}{m.voided_at ? ` · ملغاة: ${m.void_reason || ''}` : ''}</div>
             </div>

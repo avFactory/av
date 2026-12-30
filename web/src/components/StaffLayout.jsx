@@ -10,6 +10,7 @@ const NAV = [
   ['المشرف', [
     ['/gold', 'تسليم واستلام الذهب', ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import']],
     ['/sup/pieces', 'متابعة الباركودات', ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import']],
+    ['/admin/gold-loss', 'عجز العمال بالباركود', ['golddesk.loss']],
     ['/sup', 'الرئيسية', ['custody.issue', 'custody.receive', 'custody.view_all'], true],
     ['/sup/issue', 'تسليم ذهب للعامل', ['custody.issue']],
     ['/sup/receive', 'استلام ذهب من العامل', ['custody.receive']],

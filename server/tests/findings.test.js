@@ -1454,6 +1454,35 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
     assert.equal(Math.round((stt.moves.find((m) => m.id === go.move.id).balance - stt.moves.find((m) => m.id === gi.move.id).balance) * 1000) / 1000, 9.9);
     for (const m of [gi.move, go.move]) await call('POST', `/gold-desk/moves/${m.id}/void`, { reason: 'تجربة' });
   }
+  // الباركود وحدة مستقلة: استلام جزئي بباركود جديد والباقي عند العامل، وعجز الباركود عند الاستلام الكامل
+  {
+    const o = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '60', pieces: 30, zircon_g: '3' })).data.move;
+    const part = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '2', pieces: 1, zircon_g: '0.1', ref_id: o.id, partial: true })).data.move;
+    assert.ok(part.lot !== o.lot && part.src_lot === o.lot && part.fresh, 'الجزء المستلم باركود جديد');
+    const lk = (await call('GET', `/gold-desk/moves/lookup?code=${o.lot}`)).data;
+    assert.equal(lk.id, o.id, 'الأصلي ما زال عند العامل');
+    assert.deepEqual([lk.holding.weight, lk.holding.pieces, lk.holding.zircon_g, lk.holding.parts], [58, 29, 2.9, 1]);
+    assert.equal((await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '58', pieces: 29, ref_id: o.id, partial: true })).status, 400, 'الكل ليس جزئياً');
+    const tr = (await call('GET', `/gold-desk/lots/${o.lot}`)).data;
+    assert.ok(tr.holder && tr.moves.some((m) => m.src_lot === o.lot));
+    const full = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '57.9', pieces: 29, zircon_g: '2.9', ref_id: o.id })).data.move;
+    assert.ok(!full.fresh && full.lot === o.lot);
+    const loss = (await call('GET', `/gold-desk/loss?party=${p.id}`)).data;
+    const lr = loss.rows.find((x) => x.lot === o.lot);
+    assert.deepEqual([lr.out_w, lr.in_w, lr.loss, lr.parts], [60, 59.9, 0.1, 1]);
+    assert.ok(loss.parties.find((x) => x.party_id === p.id).loss >= 0.1);
+    // باركود عام في عهدة المشرف ثم يُسلَّم لعامل: يُستلم من العهدة تلقائياً
+    const mine = (await call('GET', '/gold-desk/my-party')).data;
+    assert.equal(mine.kind, 'supervisor');
+    assert.equal((await call('GET', '/gold-desk/my-party')).data.id, mine.id);
+    const g = (await call('POST', '/gold-desk/moves', { party_id: mine.id, dir: 'out', weight: '5', pieces: 2, note: 'عام' })).data.move;
+    assert.ok(g.fresh);
+    const d = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '5', pieces: 2, ref_id: g.id })).data;
+    assert.ok(d.auto && d.auto.dir === 'in' && d.auto.party_id === mine.id && d.move.lot === g.lot);
+    assert.equal((await call('GET', '/gold-desk/parties')).data.find((x) => x.id === mine.id).balance, 0);
+    assert.equal((await call('GET', '/gold-desk/loss')).data.rows.some((x) => x.party_id === mine.id), false, 'المشرف ليس في كشف العجز');
+    for (const m of [d.move, d.auto, g, full, part, o]) await call('POST', `/gold-desk/moves/${m.id}/void`, { reason: 'تجربة' });
+  }
   // أكثر من عيار في نفس الحركة: الوزن = المجموع، والتفصيل في details.karats
   {
     const mk = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '99', karats: [{ karat: 18, weight: '10' }, { karat: 21, weight: '2.5' }] })).data.move;
@@ -1525,7 +1554,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(v.party.balance, 40);
   // الكشف: الرصيد الجاري والإجماليات (الملغاة لا تحتسب)
   const st = (await call('GET', `/gold-desk/parties/${p.id}/statement`)).data;
-  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
+  assert.deepEqual(st.moves.map((m) => m.balance), [100, 40, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], "الملغاة بلا رصيد");
   assert.deepEqual([st.totals.out, st.totals.in, st.closing], [100, 60, 40]);
   // الجرد: الموجود 39.5 ← عجز 0.5، طبيعي 0.09، غير طبيعي 0.41 × 390
   const c = (await call('POST', `/gold-desk/parties/${p.id}/close`, { counted: '39.5', price: '390' })).data;
@@ -1589,7 +1618,7 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   assert.equal(await as('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '1' }), 403, 'التسليم ممنوع');
   assert.equal(await as('POST', `/gold-desk/parties/${p.id}/close`, { counted: '1' }), 403, 'الجرد ممنوع');
   assert.equal(await as('POST', '/gold-desk/parties', { name: 'x' }), 403, 'إضافة العمال ممنوعة');
-  assert.equal((await pool.query("select count(*)::int n from permissions where code like 'golddesk.%'")).rows[0].n, 8);
+  assert.equal((await pool.query("select count(*)::int n from permissions where code like 'golddesk.%'")).rows[0].n, 9);
   const again = await up(true);
   assert.deepEqual([again.data.created, again.data.opened], [0, 0], 'لا يتكرر الرصيد الافتتاحي');
   // التصفير: يحتاج كلمة التأكيد، يحفظ نسخة احتياطية، ويعيد ترقيم الباركود من 1
