@@ -1563,7 +1563,8 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const mc = (await call('POST', '/gold-desk/parties', { name: 'مكينة التحويل', kind: 'machine', name_en: 'Transfer M' })).data;
   assert.equal(mc.name_en, 'Transfer M');
   const o1 = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '10' })).data.move;
-  const tr = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '9.9', ref_id: o1.id, transfer_to: mc.id })).data;
+  const tr = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '9.9', note: 'عقود', ref_id: o1.id, transfer_to: mc.id })).data;
+  assert.equal(tr.transfer.note, `عقود — محوّل من ${p.name}`, 'الملاحظة تنتقل مع التحويل');
   assert.equal(tr.move.ref_id, o1.id);
   assert.deepEqual([tr.transfer.party_id, tr.transfer.dir, tr.transfer.weight, tr.transfer.ref_id], [mc.id, 'out', 9.9, tr.move.id]);
   // باركود القطعة: نفس الرقم في التسليم والاستلام والتحويل، والبحث به يعطي آخر حركة (عند من هي الآن)

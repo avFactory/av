@@ -332,6 +332,8 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
       else { if (m.karat) setKarat(String(m.karat)); setExtra([]); }
       if (dir === 'in' && m.task && party.kind === 'worker' && m.party_id === party.id) setTask(m.task);
       setPieces(m.pieces ? String(m.pieces) : '');
+      // الملاحظة تنتقل مع القطعة (بدون «محوّل من …») ويمكن تعديلها
+      setNote(String(m.note || '').replace(/\s*—\s*محوّل من .*$/, ''));
       setSt(stonesFromMove(m));
       setTimeout(() => ref.current?.select?.() || ref.current?.focus(), 0);
     });
@@ -408,7 +410,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
               <button type="button" className="btn-x" title="حذف" onClick={() => setExtra((xs) => xs.filter((_, j) => j !== i))}>×</button>
             </div>
           ))}
-          {extra.length < 5 && <button type="button" className="gd-add-k" onClick={() => setExtra((xs) => [...xs, { karat: karat === '21' ? '18' : '21', weight: '' }])}>+ سبائك / عيار آخر</button>}
+          {extra.length < 5 && <button type="button" className="gd-add-k" onClick={() => setExtra((xs) => [...xs, { karat: '24', weight: '' }])}>+ سبائك / عيار آخر</button>}
         </div>
         {party.kind === 'worker' && active.length > 0 && (
           <Field label="المهنة">

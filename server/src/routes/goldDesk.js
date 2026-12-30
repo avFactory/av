@@ -317,7 +317,7 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     const mv = await insertMove(db, partyId, dir, { task: str(b.task, 'المهنة', { max: 60 }), note, ref: refId, lot });
     await diamondStock(db, req, mv, details, { fromStock: dir === 'out' && !refId, back: b.diamond_return === true || b.diamond_return === 'true' });
     // «استلم وحوّل»: نفس الوزن ونفس الباركود يُسلَّم مباشرة لعامل/مكينة أخرى
-    const tr = transferTo ? await insertMove(db, transferTo, 'out', { task: null, note: `محوّل من ${mv.party_name}`, ref: mv.id, lot }) : null;
+    const tr = transferTo ? await insertMove(db, transferTo, 'out', { task: null, note: `${note ? `${note} — ` : ''}محوّل من ${mv.party_name}`, ref: mv.id, lot }) : null;
     return { move: mv, transfer: tr };
   });
   res.json({ move, transfer, party: await partyRow(pool, partyId) });
