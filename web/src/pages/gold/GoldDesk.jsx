@@ -170,7 +170,7 @@ function PartyView({ id, onPrintCfg }) {
     // الطباعة التلقائية: إعداد مستقل للاستلام (auto) وللتسليم (autoOut)
     const c = loadLabelCfg();
     // يُطبع الباركود فقط عند صدور رقم جديد؛ الحركة على باركود موجود (ممسوح أو محوّل) لا تطبع ملصقاً ثانياً
-    const list = [move].filter((m) => (m.fresh ?? !m.ref_id) && (m.dir === 'in' ? c.auto : c.autoOut) !== false);
+    const list = [move].filter((m) => (m.fresh ?? !m.ref_id) && (m.dir === 'in' ? c.auto : c.autoOut) !== false).map((m) => ({ ...m, to_name: transfer?.party_name || undefined }));
     if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
