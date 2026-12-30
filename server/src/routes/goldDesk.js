@@ -122,7 +122,8 @@ async function partyRow(db, id) {
 }
 
 const MOVE_COLS = `m.id, m.no, m.party_id, m.dir, m.weight::float, m.gross::float, m.karat, m.task, m.loss_pct::float, m.pieces, m.note, m.closing_id, m.ref_id, m.lot, m.src_lot, m.details, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float,
-  m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by`;
+  m.created_at, m.voided_at, m.void_reason, u.full_name as by_name, vu.full_name as voided_by_name, m.created_by,
+  (select p2.name from gd_moves t join gd_parties p2 on p2.id=t.party_id where m.dir='in' and t.ref_id=m.id and t.dir='out' and t.voided_at is null order by t.id desc limit 1) as to_name`;
 const MOVE_FROM = `from gd_moves m left join users u on u.id = m.created_by left join users vu on vu.id = m.voided_by`;
 
 // ------------------------------------------------------------------ القوائم

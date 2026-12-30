@@ -4,10 +4,11 @@ import { canvasToZpl, zebraSend } from './zebra.js';
 
 const MM = 25.4;
 const FONT = "'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, sans-serif";
-/** الملصق يذكر دائماً المستلم: في التسليم العامل/المكينة، وفي الاستلام المشرف المستلم أو من حُوِّل إليه */
+/** الملصق: التسليم «إلى العامل»؛ الاستلام المحوَّل «إلى» آخر من حُوِّل إليه؛ الاستلام بدون تحويل «من العامل» */
 const recipientText = (m) => {
-  const to = m.to_name || (m.dir === 'out' ? m.party_name : m.by_name || m.party_name);
-  return to ? `إلى ${to}` : '';
+  if (m.dir === 'out') return m.party_name ? `إلى ${m.party_name}` : '';
+  if (m.to_name) return `إلى ${m.to_name}`;
+  return m.party_name ? `من ${m.party_name}` : '';
 };
 
 export const LABEL_KEY = 'gold_label_cfg';
@@ -75,8 +76,8 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   };
   const stones = [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألماس', 'ct'], ['pearl_g', 'لؤلؤ', 'g'], ['stone_g', 'حجر', 'g']]
     .filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u}`);
-  // الوزن الكبير إجمالي، والذهب وحده أول الأحجار
-  const small = [...wrap(stones.length ? [`ذهب ${Number(m.weight)}g`, ...stones] : [], 6.2, 600), noteHead(m.note)].filter(Boolean);
+  // الوزن الكبير = وزن الذهب، والأحجار ثم الإجمالي في السطر الصغير
+  const small = [...wrap(stones.length ? [...stones, `الإجمالي ${Number(m.gross ?? m.weight)}g`] : [], 6.2, 600), noteHead(m.note)].filter(Boolean);
   const used = pt(7.5) * 1.2 + pt(12) * 1.1 + pt(7) * 1.25 + small.length * pt(6.2) * 1.22;
   const withDate = used + pt(5.5) <= H - 2 * pad;
   let y = pad + Math.max(0, (H - 2 * pad - used - (withDate ? pt(5.5) : 0)) / 2);
@@ -84,7 +85,7 @@ export async function drawGoldLabel(m, { dpi = 203, w = 50, h = 25 } = {}) {
   // الوزن بخط كبير
   ctx.font = `800 ${pt(12)}px ${FONT}`;
   ctx.direction = 'ltr';
-  ctx.fillText(`${Number(m.gross ?? m.weight).toFixed(3)} g`, right, y, tw);
+  ctx.fillText(`${Number(m.weight).toFixed(3)} g`, right, y, tw);
   ctx.direction = 'rtl';
   y += pt(12) * 1.1;
   line([m.details?.raw || (!m.lot && m.dir === 'out') ? 'خامات' : `رقم ${moveCode(m)}`, m.pieces ? `العدد ${m.pieces}` : null].filter(Boolean).join(' · '), 7, 800, 1.25);
