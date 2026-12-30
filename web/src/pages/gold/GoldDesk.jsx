@@ -99,21 +99,28 @@ function Home({ onLookup, onPrintCfg }) {
         <input className="form-control form-control-lg" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ابحث باسم العامل أو رقمه، أو امسح باركود الوزن" autoFocus />
       </form>
       {!parties ? <Loader /> : !list.length ? <Empty>{q ? 'لا يوجد عامل بهذا الاسم' : 'لا يوجد عمال — أضفهم من «العمال والمهن» أو استورد ملف الإكسل'}</Empty> : (
-        ['supervisor', 'worker', 'machine'].map((k) => {
+        ['worker', 'machine'].map((k) => {
           const items = list.filter((p) => p.kind === k);
-          if (!items.length) return null;
+          // عهدة المشرفين: في نفس صف المكائن، أقصى اليسار
+          const sups = k === 'machine' ? list.filter((p) => p.kind === 'supervisor') : [];
+          if (!items.length && !sups.length) return null;
+          const tile = (p, style) => (
+            <Link key={p.id} to={`/gold/${p.id}`} className={`gd-tile ${p.kind === 'supervisor' ? 'sup' : ''}`} style={style}>
+              <div className="gd-tile-top"><b>{p.name}</b>{p.code && <span className="gd-code">{p.code}</span>}</div>
+              <div className="gd-tile-task">{p.task_name || (p.kind === 'machine' ? 'مكينة' : p.kind === 'supervisor' ? 'عهدة مشرف (باركودات عامة)' : '—')}</div>
+              <div className={`gd-tile-bal ${p.balance < 0 ? 'neg' : ''}`}>{fmtW(p.balance)} <small>جم</small></div>
+              <div className="gd-tile-foot">{p.today ? `اليوم ${p.today} حركة` : p.last_at ? `آخر حركة ${fmtDT(p.last_at)}` : 'لا حركات'}</div>
+            </Link>
+          );
           return (
             <section key={k} className="mb-4">
-              <h2 className="gd-h">{k === 'worker' ? 'العمال' : k === 'machine' ? 'المكائن' : 'عهدة المشرفين (باركودات عامة)'} <span>{items.length}</span></h2>
+              <h2 className="gd-h gd-h-split">
+                <span className="gd-h-t">{k === 'worker' ? 'العمال' : 'المكائن'} <span>{items.length}</span></span>
+                {sups.length > 0 && <span className="gd-h-t">عهدة المشرفين <span>{sups.length}</span></span>}
+              </h2>
               <div className="gd-tiles">
-                {items.map((p) => (
-                  <Link key={p.id} to={`/gold/${p.id}`} className="gd-tile">
-                    <div className="gd-tile-top"><b>{p.name}</b>{p.code && <span className="gd-code">{p.code}</span>}</div>
-                    <div className="gd-tile-task">{p.task_name || (k === 'machine' ? 'مكينة' : k === 'supervisor' ? 'عهدة مشرف' : '—')}</div>
-                    <div className={`gd-tile-bal ${p.balance < 0 ? 'neg' : ''}`}>{fmtW(p.balance)} <small>جم</small></div>
-                    <div className="gd-tile-foot">{p.today ? `اليوم ${p.today} حركة` : p.last_at ? `آخر حركة ${fmtDT(p.last_at)}` : 'لا حركات'}</div>
-                  </Link>
-                ))}
+                {sups.map((p, i) => tile(p, { gridColumn: '-2 / -1', gridRow: i + 1 }))}
+                {items.map((p) => tile(p))}
               </div>
             </section>
           );

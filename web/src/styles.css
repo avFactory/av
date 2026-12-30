@@ -1524,3 +1524,7 @@ tr.pc-old td { background: #fff5f3 !important; }
 .gl-sum span { font-size: .75rem; color: #777; } .gl-sum b { font-size: 1.2rem; } .gl-sum small { color: #b3261e; }
 .gl-sum .bad b { color: #b3261e; } .gl-sum .ok b { color: #15803d; }
 tr.gl-over td { background: #fff5f3 !important; }
+.gd-h-split { display: flex; justify-content: space-between; align-items: baseline; }
+.gd-h-split .gd-h-t > span { color: var(--muted, #6e6b66); font-weight: 500; font-size: .9rem; }
+.gd-tile.sup { border-style: dashed; background: #fffaf0; }
+.gd-h-split > .gd-h-t { color: inherit; font-weight: 700; font-size: inherit; }
