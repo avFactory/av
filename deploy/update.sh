@@ -10,7 +10,14 @@ fi
 # تحديث الحزم: أحدث تحديثات أمنية لصور Node وPostgreSQL (نفس الإصدار 16) وCaddy قبل البناء
 # (البناء العادي يستخدم الصور المخزنة قديماً فلا تصل التحديثات الأمنية)
 docker compose pull -q db caddy 2>/dev/null || echo "⚠ تعذر جلب تحديثات الصور — يستمر بالصور الحالية"
+# السر المشترك بين التطبيق ولوحة رقابة الذهب: يُنشأ مرة واحدة في .env (لا يُطبع ولا يُرسل لأي مكان)
+if [ -f .env ] && ! grep -q '^AV_PROXY_SHARED_SECRET=.\{32,\}' .env; then
+  sed -i '/^AV_PROXY_SHARED_SECRET=/d' .env
+  ( umask 077; printf 'AV_PROXY_SHARED_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env )
+  echo "✓ أُنشئ سر بوابة لوحة رقابة الذهب"
+fi
 docker compose build -q --pull app || docker compose build -q app
+docker compose build -q gold-control || echo "⚠ تعذر بناء لوحة رقابة الذهب — يكمل التحديث"
 docker compose up -d
 # تحديثات نظام التشغيل الأمنية (بدون ترقية إصدار النظام)
 if [ "$(id -u)" = 0 ] && command -v apt-get >/dev/null; then

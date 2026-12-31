@@ -34,6 +34,7 @@ const NAV = [
     ['/admin/employees', 'الموظفون', ['employees.manage']],
     ['/admin/roles', 'الأدوار والصلاحيات', ['roles.manage']],
     ['/admin/api-keys', 'مفاتيح API (ربط خارجي)', ['api_keys.manage']],
+    ['/gold-control/', 'لوحة رقابة الذهب', ['goldcontrol.view']],
     ['/admin/customers', 'العملاء (المحلات)', ['customers.view']],
   ]],
   ['المخزون', [
@@ -87,7 +88,7 @@ export default function StaffLayout() {
                 <button type="button" className="grp-btn" aria-expanded={isOpen(grp)} onClick={() => toggleGrp(grp)}>
                   <span>{grp}</span><span className="grp-arrow" aria-hidden="true">‹</span>
                 </button>
-                {isOpen(grp) && <div className="grp-items">{vis.map(([to, label, , end]) => <NavLink key={to} to={to} end={end} className="nav-link">{label}</NavLink>)}</div>}
+                {isOpen(grp) && <div className="grp-items">{vis.map(([to, label, , end]) => (to.startsWith('/gold-control') ? <a key={to} href={to} className="nav-link">{label} ↗</a> : <NavLink key={to} to={to} end={end} className="nav-link">{label}</NavLink>))}</div>}
               </div>
             );
           })}

@@ -27,6 +27,7 @@ import findingsRoutes from './routes/findings.js';
 import goldDeskRoutes from './routes/goldDesk.js';
 import apiV1Routes from './routes/apiV1.js';
 import apiKeyRoutes from './routes/apiKeys.js';
+import goldControlGateway from './routes/goldControl.js';
 import { staff as statementStaff, store as statementStore } from './routes/statements.js';
 import storeReportRoutes from './routes/storeReports.js';
 
@@ -110,6 +111,9 @@ export function createApp() {
   app.use('/api/gold-desk', goldDeskRoutes);
   app.use('/api', miscRoutes);
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'المسار غير موجود')));
+
+  // لوحة رقابة الذهب (حاوية داخلية): التطبيق بوابتها الإدارية
+  app.use('/gold-control', goldControlGateway);
 
   // محركات البحث: robots وخريطة الموقع، وصفحة تعريفية عامة للزوار (بدون جلسة) على الصفحة الرئيسية
   app.get('/robots.txt', (_req, res) => res.type('text/plain').set('Cache-Control', 'public, max-age=86400').send(robotsTxt()));

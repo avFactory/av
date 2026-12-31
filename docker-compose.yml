@@ -43,6 +43,9 @@ services:
       SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
       EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
       GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      # بوابة لوحة رقابة الذهب: السر المشترك مع حاوية gold-control (يُنشأ تلقائياً في .env عند التحديث)
+      AV_PROXY_SHARED_SECRET: ${AV_PROXY_SHARED_SECRET:-}
+      GOLD_CONTROL_URL: http://gold-control:8704
     volumes: [uploads:/data/uploads]
     # backend: للوصول لقاعدة البيانات، frontend: لاستقبال Caddy والإشعارات الخارجية (واتساب/SMS)
     networks: [backend, frontend]
@@ -57,6 +60,27 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    logging: *logging
+    restart: unless-stopped
+
+  # لوحة رقابة الذهب (قراءة فقط) — على الشبكة الداخلية فقط بلا منفذ منشور وبلا إنترنت.
+  # لا يصلها أحد إلا عبر التطبيق على /gold-control/ بعد التحقق من دخول المدير وصلاحيته في كل طلب.
+  # تقرأ من API التطبيق داخلياً بمفتاح AV_GOLD_API_KEY (نطاق gold فقط) المحفوظ في .env على الخادم.
+  gold-control:
+    build: ./control
+    depends_on: [app]
+    environment:
+      AV_GOLD_API_KEY: ${AV_GOLD_API_KEY:-}
+      AV_PROXY_SHARED_SECRET: ${AV_PROXY_SHARED_SECRET:-}
+      AV_API_BASE: http://app:3000/api/v1
+      HOST: 0.0.0.0
+      PORT: "8704"
+    networks: [backend]
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
     logging: *logging
     restart: unless-stopped
 

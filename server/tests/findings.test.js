@@ -1765,3 +1765,36 @@ test('واجهة API للقراءة فقط: مفاتيح بنطاقات، GET ف
   assert.equal((await call('POST', `/api-keys/${mk.data.id}/revoke`)).status, 200);
   assert.equal((await get('/gold-desk/parties')).status, 401, 'بعد الإيقاف');
 });
+
+test('بوابة لوحة رقابة الذهب: دخول + صلاحية في كل طلب، والسر من الخادم فقط، قراءة فقط', async () => {
+  const http = await import('node:http');
+  const seen = [];
+  const secret = 'TEST_ONLY_GATEWAY_SECRET_0123456789abcdef';
+  const up = http.createServer((req, res) => { seen.push({ url: req.url, h: req.headers }); res.writeHead(200, { 'content-type': 'text/plain', 'x-secret-echo': 'no' }); res.end('ok'); });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const old = [process.env.GOLD_CONTROL_URL, process.env.AV_PROXY_SHARED_SECRET];
+  process.env.GOLD_CONTROL_URL = `http://127.0.0.1:${up.address().port}`;
+  process.env.AV_PROXY_SHARED_SECRET = secret;
+  try {
+    const raw = (p, o = {}) => fetch(base + p, { redirect: 'manual', ...o });
+    assert.equal((await raw('/gold-control/')).status, 302, 'بدون دخول');
+    const r = await raw('/gold-control/app.js?x=1', { headers: { cookie, 'x-av-admin-proxy-secret': 'spoof', 'x-av-admin-id': 'spoof' } });
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), 'ok');
+    assert.equal(r.headers.get('x-secret-echo'), null, 'لا تُمرَّر ترويسات غير معروفة');
+    const last = seen.at(-1);
+    assert.equal(last.url, '/app.js?x=1');
+    assert.equal(last.h['x-av-admin-proxy-secret'], secret);
+    assert.match(last.h['x-av-admin-id'], /^\d+:admin$/);
+    assert.equal(last.h.cookie, undefined, 'الكوكي لا يصل للوحة');
+    assert.equal((await raw('/gold-control', { headers: { cookie } })).status, 301);
+    assert.equal((await raw('/gold-control/api/custody', { method: 'POST', headers: { cookie } })).status, 405);
+    process.env.AV_PROXY_SHARED_SECRET = 'short';
+    assert.equal((await raw('/gold-control/', { headers: { cookie } })).status, 503, 'غير مفعّلة بدون سر');
+  } finally {
+    [process.env.GOLD_CONTROL_URL, process.env.AV_PROXY_SHARED_SECRET] = old;
+    if (old[0] === undefined) delete process.env.GOLD_CONTROL_URL;
+    if (old[1] === undefined) delete process.env.AV_PROXY_SHARED_SECRET;
+    await new Promise((r) => up.close(r));
+  }
+});
