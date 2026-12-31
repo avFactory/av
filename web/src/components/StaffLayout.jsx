@@ -33,6 +33,7 @@ const NAV = [
     ['/admin', 'لوحة الإحصائيات', ['dashboard.view'], true],
     ['/admin/employees', 'الموظفون', ['employees.manage']],
     ['/admin/roles', 'الأدوار والصلاحيات', ['roles.manage']],
+    ['/admin/api-keys', 'مفاتيح API (ربط خارجي)', ['api_keys.manage']],
     ['/admin/customers', 'العملاء (المحلات)', ['customers.view']],
   ]],
   ['المخزون', [

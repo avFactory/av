@@ -25,6 +25,8 @@ import publicRoutes from './routes/public.js';
 import castingRoutes from './routes/casting.js';
 import findingsRoutes from './routes/findings.js';
 import goldDeskRoutes from './routes/goldDesk.js';
+import apiV1Routes from './routes/apiV1.js';
+import apiKeyRoutes from './routes/apiKeys.js';
 import { staff as statementStaff, store as statementStore } from './routes/statements.js';
 import storeReportRoutes from './routes/storeReports.js';
 
@@ -84,6 +86,9 @@ export function createApp() {
   });
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  // واجهة القراءة فقط بمفاتيح API (لا تعتمد على جلسة الموقع)
+  app.use('/api/v1', apiV1Routes);
+  app.use('/api/api-keys', apiKeyRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/sup', supRoutes);
   app.use('/api/w', workerRoutes);

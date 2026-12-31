@@ -1546,3 +1546,8 @@ tr.gl-over td { background: #fff5f3 !important; }
 .gd-who-wrap { display: flex; align-items: center; gap: 36px; min-width: 0; }
 .gd-who-wrap .gd-raw { font-size: .95rem; padding: 4px 14px; margin-top: 10px; }
 .gd-who-wrap .gd-raw small { font-size: .66rem; }
+/* مفاتيح API */
+.api-key-box { background: #1f2937; color: #fde68a; border-radius: 10px; padding: 12px 14px; font-size: 1rem; word-break: break-all; user-select: all; }
+.api-key-box code { color: inherit; }
+.api-ex { background: #f6f3ee; border: 1px solid #e7dfd0; border-radius: 8px; padding: 8px 12px; overflow-x: auto; white-space: nowrap; }
+.api-url { display: flex; gap: 8px; align-items: center; margin-top: 4px; flex-wrap: wrap; }

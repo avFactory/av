@@ -1736,3 +1736,32 @@ test('تسليم واستلام الذهب (الدفتر المبسط): عليه
   const re = await up(true);
   assert.ok(re.data.opened > 0);
 });
+
+test('واجهة API للقراءة فقط: مفاتيح بنطاقات، GET فقط، إيقاف المفتاح', async () => {
+  const mk = await call('POST', '/api-keys', { name: 'تجربة ذكاء', scopes: ['gold'] });
+  assert.equal(mk.status, 200, JSON.stringify(mk.data));
+  const key = mk.data.key;
+  assert.match(key, /^avk_/);
+  const get = async (p, k = key, opt = {}) => { const r = await fetch(base + '/api/v1' + p, { headers: k ? { authorization: `Bearer ${k}` } : {}, ...opt }); return { status: r.status, data: await r.json() }; };
+  assert.equal((await get('/gold-desk/parties', null)).status, 401);
+  assert.equal((await get('/gold-desk/parties', 'avk_wrong')).status, 401);
+  const idx = await get('/');
+  assert.ok(idx.data.endpoints.every((e) => e.scope === 'gold'));
+  const ps = await get('/gold-desk/parties');
+  assert.equal(ps.status, 200); assert.ok(Array.isArray(ps.data));
+  assert.equal((await get('/gold-desk/summary')).status, 200);
+  if (ps.data[0]) assert.equal((await get(`/gold-desk/parties/${ps.data[0].id}/statement?from=2020-01-01`)).status, 200);
+  assert.equal((await get('/gold-desk/loss')).status, 200);
+  assert.equal((await get('/orders')).status, 403, 'بدون نطاق الطلبات');
+  assert.equal((await get('/gold-desk/fix-gold/preview')).status, 404, 'مسار غير مدرج');
+  assert.equal((await get('/gold-desk/my-party')).status, 404);
+  assert.equal((await get('/gold-desk/parties', key, { method: 'POST' })).status, 405, 'قراءة فقط');
+  const x = await fetch(base + '/api/v1/gold-desk/parties', { headers: { 'x-api-key': key } });
+  assert.equal(x.status, 200);
+  assert.equal((await fetch(base + '/api/v1/openapi.json')).status, 200);
+  const list = (await call('GET', '/api-keys')).data;
+  const row = list.keys.find((k) => k.id === mk.data.id);
+  assert.ok(row.uses >= 5 && !('key_hash' in row));
+  assert.equal((await call('POST', `/api-keys/${mk.data.id}/revoke`)).status, 200);
+  assert.equal((await get('/gold-desk/parties')).status, 401, 'بعد الإيقاف');
+});

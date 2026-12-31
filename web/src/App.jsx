@@ -36,6 +36,7 @@ const Labels = L(() => import('./pages/orders/Labels.jsx'));
 const Dashboard = L(() => import('./pages/admin/Dashboard.jsx'));
 const Employees = L(() => import('./pages/admin/Employees.jsx'));
 const Roles = L(() => import('./pages/admin/Roles.jsx'));
+const ApiKeys = L(() => import('./pages/admin/ApiKeys.jsx'));
 const Customers = L(() => import('./pages/admin/Customers.jsx'));
 const CustomerDetail = L(() => import('./pages/admin/CustomerDetail.jsx'));
 const Stages = L(() => import('./pages/admin/Stages.jsx'));
@@ -142,6 +143,7 @@ export default function App() {
           <Route path="/admin" element={S(<Dashboard />, ['dashboard.view'])} />
           <Route path="/admin/employees" element={S(<Employees />, ['employees.manage', 'workers.view'])} />
           <Route path="/admin/roles" element={S(<Roles />, ['roles.manage'])} />
+          <Route path="/admin/api-keys" element={S(<ApiKeys />, ['api_keys.manage'])} />
           <Route path="/admin/customers" element={S(<Customers />, ['customers.view'])} />
           <Route path="/admin/customers/:id" element={S(<CustomerDetail />, ['customers.view'])} />
           <Route path="/admin/stages" element={S(<Stages />, ['stages.manage', 'loss_rates.manage'])} />
