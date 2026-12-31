@@ -1543,3 +1543,6 @@ tr.gl-over td { background: #fff5f3 !important; }
   .gd-form-h > .gd-scanf { min-width: 0; }
 }
 .gd-form-h .gd-who { align-items: flex-start; }
+.gd-who-wrap { display: flex; align-items: center; gap: 36px; min-width: 0; }
+.gd-who-wrap .gd-raw { font-size: .95rem; padding: 4px 14px; margin-top: 10px; }
+.gd-who-wrap .gd-raw small { font-size: .66rem; }
