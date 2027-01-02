@@ -12,7 +12,6 @@ const NAV = [
     ['/sup/pieces', 'متابعة الباركودات', ['golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import']],
     ['/admin/gold-loss', 'عجز العمال بالباركود', ['golddesk.loss']],
     ['/sup/schedule', 'جدول الطلبات', ['schedule.view']],
-    ['/sup/shortages', 'النواقص', ['shortages.view']],
     ['/sup/scan', 'مسح QR', ['scan.use']],
     ['/sup/casting', 'الصب', ['custody.issue', 'custody.receive', 'orders.advance']],
     ['/sup/zircon', 'حاسبة الزركون', ['custody.issue', 'custody.receive', 'orders.advance']],

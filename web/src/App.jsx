@@ -37,7 +37,6 @@ const Inventory = L(() => import('./pages/admin/Inventory.jsx'));
 const Stones = L(() => import('./pages/admin/Stones.jsx'));
 const Findings = L(() => import('./pages/admin/Findings.jsx'));
 const Schedule = L(() => import('./pages/sup/Schedule.jsx'));
-const Shortages = L(() => import('./pages/sup/Shortages.jsx'));
 const CustomerStatement = L(() => import('./pages/admin/CustomerStatement.jsx'));
 const CustomerGold = L(() => import('./pages/admin/CustomerGold.jsx'));
 const GoldDealers = L(() => import('./pages/admin/GoldDealers.jsx'));
@@ -142,9 +141,8 @@ export default function App() {
           <Route path="/admin/submissions" element={S(<Submissions />, ['finance.view'])} />
           {/* النظام القديم للعهد (تسليم/استلام/العمال والعهد/مراجعة العجز/سلف العجز/السجل) أُلغي واعتُمد «تسليم واستلام الذهب»:
               الصفحات القديمة تحوّل إليه، والبيانات القديمة محفوظة في قاعدة البيانات كما هي */}
-          {['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/workers/:id', '/sup/review', '/sup/log', '/admin/loss-advances'].map((p) => <Route key={p} path={p} element={<Navigate to="/gold" replace />} />)}
+          {['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/workers/:id', '/sup/review', '/sup/log', '/sup/shortages', '/admin/loss-advances'].map((p) => <Route key={p} path={p} element={<Navigate to="/gold" replace />} />)}
           <Route path="/sup/schedule" element={S(<Schedule />, ['schedule.view'])} />
-          <Route path="/sup/shortages" element={S(<Shortages />, ['shortages.view'])} />
           <Route path="/admin/findings" element={S(<Findings />, ['inventory.view', 'custody.issue', 'findings.manage'])} />
           <Route path="/admin/products" element={S(<Products />, ['products.manage'])} />
           <Route path="/admin/pricing" element={S(<Pricing />, ['pricing.manage', 'links.pricing', 'links.pricing_short'])} />

@@ -47,7 +47,7 @@ async function sign(page) {
   await login(s, 'demo_pm', 'Demo#2026');
   if (!s.url().includes('/gold')) problems.push(`[landing] supervisor lands on ${s.url()} not /gold`);
   await s.screenshot({ path: SHOTS + 'sup_home.png', fullPage: true });
-  for (const r of ['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/review', '/sup/log', '/admin/loss-advances']) {
+  for (const r of ['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/review', '/sup/log', '/sup/shortages', '/admin/loss-advances']) {
     await s.goto(BASE + r); await s.waitForTimeout(300);
     if (new URL(s.url()).pathname !== '/gold') problems.push(`[legacy] ${r} not redirected to /gold`);
   }
