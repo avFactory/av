@@ -27,14 +27,7 @@ export default function Dashboard() {
   return (
     <div className="page">
       <div className="page-h"><h1>لوحة الإدارة العامة</h1></div>
-      <h3 className="mb">الطلبات</h3>
-      <div className="grid g4 mb">
-        <Stat label="طلبات جديدة" value={s.new_orders} to="/orders?status=pending_review" tone="gold" />
-        <Stat label="قيد التصنيع" value={s.in_production} to="/orders?status=in_production" />
-        <Stat label="متأخرة" value={s.late_orders} to="/orders?late=1" tone={s.late_orders ? 'bad' : 'plain'} />
-        <Stat label="مكتملة (جاهزة/مسلمة)" value={s.completed_orders} sub={`${s.ready_orders} بانتظار التسليم`} tone="ok" />
-      </div>
-      {(canGold || canOrg) && <h3 className="mb">الذهب (جرام صافي عيار 24)</h3>}
+      {(canGold || canOrg) && <h3 className="mb">الذهب في المؤسسة حتى تاريخ اليوم {new Date().toLocaleDateString('ar-SA-u-nu-latn-ca-gregory')} <span className="small text-body-secondary fw-normal">(جرام صافي عيار 24)</span></h3>}
       {canGold && <div className="grid g4 mb">
         <Stat label="إجمالي الذهب في المصنع" value={fmtW(s.gold_in_factory)} unit="جم" tone="gold" sub="الخزنة + العمال والمكائن (تسليم واستلام) + خامات + بقايا + جاهز" />
         <Stat label="لدى العمال" value={fmtW(s.gold_with_people)} unit="جم" to="/gold" sub={gd ? `الوزن الفعلي ${fmtW(gd.workers)} جم · من تسليم واستلام الذهب` : 'من تسليم واستلام الذهب'} />
@@ -75,21 +68,30 @@ export default function Dashboard() {
         ]} />}
         {og && <div className="d-flex justify-content-between fs-5 fw-bold border-top pt-2 mt-2"><span>الإجمالي</span><span className="n" dir="ltr">{fmtW(og.total)} جم</span></div>}
       </Modal>
-      {canFin && <>
-      <h3 className="mb">المالية (أجور التصنيع فقط)</h3>
+      {canFin && <Section title="المالية (أجور التصنيع فقط)">
       <div className="grid g4 mb">
         <Stat label="إجمالي أجور التصنيع" value={fmtMoney(s.labor_revenue)} sub="قبل الضريبة" to="/admin/reports" />
         <Stat label="إجمالي الفواتير" value={fmtMoney(s.invoiced_total)} to="/admin/invoices" />
         <Stat label="المبالغ المحصلة" value={fmtMoney(s.collected)} tone="ok" to="/admin/payments" />
         <Stat label="الفواتير المستحقة" value={fmtMoney(s.receivables)} tone={Number(s.receivables) > 0 ? 'warn' : 'plain'} />
       </div>
-      </>}
-      {canGold && gd && <div className="grid g4 mb">
+      </Section>}
+      {canGold && gd && <Section title="تسليم واستلام الذهب اليوم">
+      <div className="grid g4 mb">
         <Stat label="تسليم اليوم" value={fmtW(gd.today_out)} unit="جم" to="/gold" sub="للعمال والمكائن" />
         <Stat label="استلام اليوم" value={fmtW(gd.today_in)} unit="جم" to="/gold" />
         <Stat label="حركات اليوم" value={gd.today_count} to="/gold" sub="تسليم واستلام" />
         <Stat label="عجز العمال بالباركود" value="تقرير" to="/admin/gold-loss" />
-      </div>}
+      </div>
+      </Section>}
+      <Section title="الطلبات">
+      <div className="grid g4 mb">
+        <Stat label="طلبات جديدة" value={s.new_orders} to="/orders?status=pending_review" tone="gold" />
+        <Stat label="قيد التصنيع" value={s.in_production} to="/orders?status=in_production" />
+        <Stat label="متأخرة" value={s.late_orders} to="/orders?late=1" tone={s.late_orders ? 'bad' : 'plain'} />
+        <Stat label="مكتملة (جاهزة/مسلمة)" value={s.completed_orders} sub={`${s.ready_orders} بانتظار التسليم`} tone="ok" />
+      </div>
+      </Section>
       <div className="grid g2">
         <Card title="الطلبات حسب المرحلة">
           {s.byStage.map((x) => (
@@ -106,5 +108,19 @@ export default function Dashboard() {
         </Card>}
       </div>
     </div>
+  );
+}
+
+/** قسم منسدل: يُفتح بالضغط على العنوان (مغلق افتراضياً) */
+function Section({ title, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <h3 className="mb" role="button" tabIndex={0} aria-expanded={open} style={{ cursor: 'pointer', userSelect: 'none' }}
+        onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open); } }}>
+        <span style={{ display: 'inline-block', width: '1.2em' }}>{open ? '▾' : '◂'}</span>{title}
+      </h3>
+      {open && children}
+    </>
   );
 }
