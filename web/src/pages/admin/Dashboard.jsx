@@ -45,12 +45,6 @@ export default function Dashboard() {
         <Stat label="الذهب لدى الجملة" value={cg ? fmtW(cg.total) : '…'} unit="جم" tone="gold" to="/admin/customer-gold" sub={cg ? `${cg.count} عميل` : ''} />
         <Stat label="رصيد مقدم للموردين" value={sp ? fmtW(sp.total) : '…'} unit="جم" to="/admin/suppliers" sub={sp ? sp.suppliers.filter((x) => x.active).map((x) => `${x.name} ${fmtW(x.balance)}`).join(' · ') : ''} />
       </div>}
-      {canGold && gd && <div className="grid g4 mb">
-        <Stat label="تسليم اليوم" value={fmtW(gd.today_out)} unit="جم" to="/gold" sub="للعمال والمكائن" />
-        <Stat label="استلام اليوم" value={fmtW(gd.today_in)} unit="جم" to="/gold" />
-        <Stat label="حركات اليوم" value={gd.today_count} to="/gold" sub="تسليم واستلام" />
-        <Stat label="عجز العمال بالباركود" value="تقرير" to="/admin/gold-loss" />
-      </div>}
       {canOrg && <div className="grid g4 mb">
         <Stat label="الذهب الجاهز للتسليم" value={og ? fmtW(og.ready.pure) : '…'} unit="جم" tone="ok" to="/orders?status=ready" sub={og ? `${og.ready.count} طلب جاهز · الوزن الفعلي ${fmtW(og.ready.weight)}` : ''} />
         {['taiba', 'store'].map((k) => {
@@ -90,6 +84,12 @@ export default function Dashboard() {
         <Stat label="الفواتير المستحقة" value={fmtMoney(s.receivables)} tone={Number(s.receivables) > 0 ? 'warn' : 'plain'} />
       </div>
       </>}
+      {canGold && gd && <div className="grid g4 mb">
+        <Stat label="تسليم اليوم" value={fmtW(gd.today_out)} unit="جم" to="/gold" sub="للعمال والمكائن" />
+        <Stat label="استلام اليوم" value={fmtW(gd.today_in)} unit="جم" to="/gold" />
+        <Stat label="حركات اليوم" value={gd.today_count} to="/gold" sub="تسليم واستلام" />
+        <Stat label="عجز العمال بالباركود" value="تقرير" to="/admin/gold-loss" />
+      </div>}
       <div className="grid g2">
         <Card title="الطلبات حسب المرحلة">
           {s.byStage.map((x) => (
