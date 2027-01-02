@@ -14,6 +14,8 @@ async function request(method, url, body) {
     if (res.status === 401 && !url.startsWith('/auth/')) window.dispatchEvent(new Event('auth:expired'));
     throw new ApiError(res.status, data?.error || 'حدث خطأ', data?.details);
   }
+  // تنبيه من الخادم لا يمنع العملية (مثل: رصيد الخزنة لا يكفي بعد تسليم ذهب)
+  if (data && typeof data === 'object' && data.vault_warning) window.dispatchEvent(new CustomEvent('app:warning', { detail: data.vault_warning }));
   return data;
 }
 

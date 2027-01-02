@@ -288,6 +288,7 @@ r.get('/reconciliation', requirePerm('inventory.view', 'reports.view', 'custody.
     select m.id, m.name,
       coalesce(sum(b.balance) filter (where b.loc_type='external'),0)*-1 as net_in,
       coalesce(sum(b.balance) filter (where b.loc_type='vault'),0) as vault,
+      coalesce(sum(b.balance) filter (where b.loc_type='gd'),0) as gd,
       coalesce(sum(b.balance) filter (where b.loc_type='order'),0) as orders,
       coalesce(sum(b.balance) filter (where b.loc_type='worker'),0) as workers,
       coalesce(sum(b.balance) filter (where b.loc_type='transit'),0) as transit,

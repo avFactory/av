@@ -29,4 +29,5 @@ docker compose exec -T db pg_dump -U goldadmin -Fc goldfactory > "$F"; chmod 600
 [ -s "$F" ] || { echo "✗ فشلت النسخة الاحتياطية — لم يُحذف شيء"; exit 1; }
 echo "✓ نسخة احتياطية: $F"
 docker compose exec -T db psql -U goldadmin -d goldfactory -v ON_ERROR_STOP=1 < deploy/delete-old-gold.sql
-echo "✓ تم. مخزون الذهب والخامات يبدأ من الصفر."
+echo "✓ تم. مخزون الذهب والخامات يبدأ من الصفر، والتسليم والاستلام صار مربوط بالخزنة."
+echo "  الخطوة التالية: الذهب والمخزون ← إضافة ذهب للخزنة (الرصيد الفعلي لكل عيار)."

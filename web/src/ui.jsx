@@ -129,6 +129,11 @@ export function ToastProvider({ children }) {
     setItems((x) => [...x, { id, msg, type }]);
     setTimeout(() => setItems((x) => x.filter((i) => i.id !== id)), type === 'bad' ? 6000 : 3500);
   }, []);
+  useEffect(() => {
+    const onWarn = (e) => push(`⚠ ${e.detail}`, 'bad');
+    window.addEventListener('app:warning', onWarn);
+    return () => window.removeEventListener('app:warning', onWarn);
+  }, [push]);
   return (
     <ToastCtx.Provider value={push}>
       {children}

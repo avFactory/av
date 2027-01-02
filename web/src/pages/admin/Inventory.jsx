@@ -22,10 +22,10 @@ export default function Inventory() {
   const op = (url, body, msg) => run(async () => { await api.post(url, body); setM(null); reload(); }, msg);
   const table = {};
   for (const r of gold?.rows || []) (table[r.material_id] ||= { name: r.name })[r.loc_type] = r.balance;
-  const locs = ['vault', 'order', 'worker', 'scrap', 'finished', 'loss_suspense', 'loss_normal', 'loss_abnormal', 'delivered'];
+  // «لدى العمال والمكائن» = أرصدة «تسليم واستلام الذهب» (تُطابق تلقائياً مع كل تسليم واستلام)
+  const locs = ['vault', 'gd', 'findings', 'scrap', 'finished', 'variance', 'delivered'];
   return (
     <Page title="المخزون" subtitle="الذهب يُحاسب منفصلاً لكل عيار ولون" actions={tab === 'gold' && <>
-      {can('custody.issue', 'inventory.manage') && <Btn kind="dark" onClick={() => setM({ type: 'worker', material_id: (mats.find((x) => Number(x.karat) === 18 && x.metal !== 'silver') || mats[3])?.id, loss_rate_percent: '0' })}>تحويل لعامل (عهدة عامة)</Btn>}
       {can('inventory.manage') && <>
       <Btn onClick={() => setM({ type: 'in', source: 'customer', material_id: mats[3]?.id })}>إضافة ذهب للخزنة</Btn>
       <Btn kind="ghost" onClick={() => setM({ type: 'out', to: 'supplier', from: 'vault', material_id: mats.find((x) => Number(x.karat) === 24)?.id || mats[3]?.id })}>صرف</Btn>
@@ -37,10 +37,9 @@ export default function Inventory() {
       {tab === 'gold' && (!gold ? <Loader /> : (
         <div className="card"><Table rows={Object.entries(table).map(([id, v]) => ({ id, ...v }))} empty="لا يوجد ذهب مسجل - ابدأ بإضافة رصيد افتتاحي للخزنة" columns={[
           ['المادة', (r) => <b>{r.name}</b>], ...locs.map((k) => [LOCS[k], (r) => <span className="n">{fmtW(r[k] || 0)}</span>, { className: 'n' }]),
-          ['داخل المصنع', (r) => <b className="n">{fmtW(['vault', 'order', 'worker', 'scrap', 'finished', 'loss_suspense'].reduce((s, k) => s + Number(r[k] || 0), 0))}</b>, { className: 'n' }],
+          ['داخل المصنع', (r) => <b className="n">{fmtW(['vault', 'gd', 'findings', 'scrap', 'finished'].reduce((s, k) => s + Number(r[k] || 0), 0))}</b>, { className: 'n' }],
         ]} /></div>
       ))}
-      {tab === 'gold' && <GeneralCustodies />}
       {tab === 'counts' && <Counts mats={mats} />}
       {tab === 'rec' && <Reconciliation />}
       {tab === 'items' && <Items />}
@@ -89,22 +88,6 @@ export default function Inventory() {
   );
 }
 
-function GeneralCustodies() {
-  const { can } = useAuth();
-  const { data } = useFetch('/inventory/gold/general-custodies', { live: ['custodies', 'gold_ledger'] });
-  if (!data?.length) return null;
-  return (
-    <Card title={`العهد العامة لدى العمال (${data.length})`} className="mt" pad={false}>
-      <Table rows={data} columns={[
-        ['العهدة', 'custody_no'], ['العامل', (c) => <Link className="link" to={`/sup/workers/${c.worker_id}`}>{c.worker_kind === 'machine' ? '⚙ ' : ''}{c.worker_name}</Link>], ['الغرض', 'purpose'], ['المادة', 'material_name'],
-        ['الوزن', (c) => <b className="n">{fmtW(c.weight_issued)}</b>], ['نسبة العجز', (c) => `${Number(c.loss_rate_snapshot)}%`],
-        ['الحالة', (c) => (c.status === 'under_review' ? <Badge tone="warn">تحت المراجعة</Badge> : c.worker_ack_at ? <Badge tone="ok">قبِلها العامل</Badge> : c.worker_rejected_at ? <Badge tone="bad">رفضها: {c.worker_reject_reason}</Badge> : <Badge tone="warn">بانتظار القبول</Badge>)],
-        ['التاريخ', (c) => fmtDT(c.issued_at)], ['بواسطة', 'issued_by'],
-      ]} />
-    </Card>
-  );
-}
-
 function Counts({ mats }) {
   const { can } = useAuth();
   const { data, reload } = useFetch('/inventory/counts');
@@ -136,8 +119,8 @@ function Counts({ mats }) {
 function Reconciliation() {
   const { data } = useFetch('/inventory/reconciliation', { live: ['gold_ledger'] });
   if (!data) return <Loader />;
-  const cols = ['vault', 'findings', 'orders', 'transit', 'workers', 'scrap', 'finished', 'loss_normal', 'loss_abnormal', 'loss_suspense', 'delivered', 'variance'];
-  const L = { vault: 'الخزنة', findings: 'خامات', orders: 'تحت التشغيل', transit: 'بانتظار قبول العامل', workers: 'لدى العمال', scrap: 'بقايا', finished: 'جاهز', loss_normal: 'عجز طبيعي', loss_abnormal: 'عجز غير طبيعي', loss_suspense: 'معلق', delivered: 'مسلم', variance: 'فروقات' };
+  const cols = ['vault', 'gd', 'findings', 'orders', 'transit', 'workers', 'scrap', 'finished', 'loss_normal', 'loss_abnormal', 'loss_suspense', 'delivered', 'variance'];
+  const L = { vault: 'الخزنة', gd: 'لدى العمال والمكائن', findings: 'خامات', orders: 'تحت التشغيل', transit: 'بانتظار قبول العامل', workers: 'لدى العمال', scrap: 'بقايا', finished: 'جاهز', loss_normal: 'عجز طبيعي', loss_abnormal: 'عجز غير طبيعي', loss_suspense: 'معلق', delivered: 'مسلم', variance: 'فروقات' };
   return (
     <div className="grid">
       <div className={`alert ${data.ok ? 'alert-success' : 'alert-danger'}`}>{data.ok ? 'الأرصدة متطابقة: كل جرام له موقع معروف، وعهد العمال تطابق دفتر الحركات.' : 'يوجد عدم تطابق - راجع التفاصيل أدناه'}</div>

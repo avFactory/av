@@ -43,7 +43,7 @@ export const KINDS = {
   final_gain: 'زيادة الوزن النهائي', scrap_to_vault: 'بقايا إلى الخزنة', dealloc: 'إرجاع للخزنة', stock_adjust: 'تسوية جرد', convert_out: 'تحويل مادة (صادر)', convert_in: 'تحويل مادة (وارد)',
 };
 export const LOCS = {
-  external: 'خارج المصنع', vault: 'الخزنة', order: 'تحت التشغيل', worker: 'لدى العامل', scrap: 'بقايا قابلة للاسترداد', loss_normal: 'عجز طبيعي',
+  external: 'خارج المصنع', vault: 'الخزنة', gd: 'لدى العمال والمكائن', order: 'تحت التشغيل', worker: 'لدى العامل', scrap: 'بقايا قابلة للاسترداد', loss_normal: 'عجز طبيعي',
   loss_suspense: 'عجز تحت المراجعة', loss_abnormal: 'عجز غير طبيعي', delivered: 'مسلّم للعملاء', variance: 'فروقات', finished: 'منتجات جاهزة', findings: 'خامات المصنع', transit: 'بانتظار قبول العامل',
 };
 

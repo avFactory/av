@@ -1798,3 +1798,28 @@ test('بوابة لوحة رقابة الذهب: دخول + صلاحية في ك
     await new Promise((r) => up.close(r));
   }
 });
+
+test('ربط تسليم واستلام الذهب بالخزنة: التسليم يخصم والاستلام يرجع والإلغاء يعكس، والرصيد الناقص تنبيه لا منع', async () => {
+  const vault = async () => n((await pool.query("select coalesce(sum(balance),0) b from gold_balance_totals where loc_type='vault' and material_id=1")).rows[0].b);
+  const gd = async () => n((await pool.query("select coalesce(sum(balance),0) b from gold_balance_totals where loc_type='gd' and material_id=1")).rows[0].b);
+  await pool.query("insert into settings(key, value) values ('gd_vault_link', jsonb_build_object('from_move_id', (select coalesce(max(id),0) from gd_moves))) on conflict (key) do update set value=excluded.value");
+  try {
+    const p = (await call('POST', '/gold-desk/parties', { name: 'عامل ربط الخزنة' })).data;
+    const v0 = await vault();
+    const o = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: '7', karat: 18 })).data;
+    assert.equal(await vault(), n(v0 - 7), 'التسليم يخصم من الخزنة');
+    const g1 = await gd();
+    await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'in', weight: '6.5', karat: 18, ref_id: o.move.id });
+    assert.equal(await vault(), n(v0 - 0.5), 'الاستلام يرجع للخزنة');
+    assert.equal(await gd(), n(g1 - 6.5));
+    const big = (await call('POST', '/gold-desk/moves', { party_id: p.id, dir: 'out', weight: String(Math.max(v0, 0) + 1000), karat: 18 }));
+    assert.equal(big.status, 200, 'لا يُمنع التسليم');
+    assert.match(big.data.vault_warning || '', /رصيد الخزنة لا يكفي/);
+    await call('POST', `/gold-desk/moves/${big.data.move.id}/void`, { reason: 'اختبار' });
+    assert.equal(await vault(), n(v0 - 0.5), 'الإلغاء يرجع الخزنة');
+    const s = await pool.query("select coalesce(sum(balance),0) s from gold_balance_totals where material_id=1");
+    assert.equal(n(s.rows[0].s), 0, 'الدفتر متوازن');
+  } finally {
+    await pool.query("delete from settings where key='gd_vault_link'");
+  }
+});

@@ -1,5 +1,6 @@
 -- البدء من الصفر في مخزون الذهب بعد اعتماد «تسليم واستلام الذهب»:
 -- يحذف: النظام القديم للعهد، كل حركات مخزون الذهب (الخزنة وغيرها)، حركات خامات المصنع، وجرد الذهب.
+-- ثم يبدأ ربط تسليم واستلام الذهب بالخزنة.
 -- لا يمس: تسليم واستلام الذهب (gd_*)، الطلبات، العملاء وكشوفهم، الموردين وجمل الصافي وكشوفهم، الفواتير والمدفوعات،
 -- الألماس، تعريفات الخامات (الأسماء)، أصناف المخزون غير الذهب وحركاتها.
 \set ON_ERROR_STOP on
@@ -22,6 +23,11 @@ alter table gold_ledger enable trigger gold_ledger_immutable;
 alter table settlements enable trigger settlements_guard;
 alter table custodies enable trigger custodies_guard;
 truncate gold_balance_totals;
+
+-- بدء ربط «تسليم واستلام الذهب» بالمخزون من الآن: الأرصدة الحالية عند العمال والمكائن تُسجل كرصيد افتتاحي (لا تُخصم من الخزنة)،
+-- وكل تسليم بعد الآن يُخصم من الخزنة وكل استلام يرجع لها
+insert into settings(key, value) values ('gd_vault_link', jsonb_build_object('from_move_id', (select coalesce(max(id), 0) from gd_moves), 'since', now()))
+on conflict (key) do update set value = excluded.value, updated_at = now();
 
 insert into audit_log(action, entity, details)
 values ('system.delete_old_gold', 'system', '{"note":"حذف النظام القديم للعهد وحركات مخزون الذهب والخامات — البدء من الصفر بعد اعتماد تسليم واستلام الذهب"}');

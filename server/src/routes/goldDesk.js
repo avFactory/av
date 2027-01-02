@@ -10,9 +10,16 @@ import { pool, tx, many, one } from '../db.js';
 import { requirePerm, has } from '../lib/auth.js';
 import { bad, conflict, forbidden, notFound, int, str, oneOf, money, weight as W } from '../lib/http.js';
 import { audit } from '../lib/audit.js';
+import { syncGdVault, vaultWarning } from '../lib/gdVault.js';
 import { sendXlsx } from '../lib/xlsx.js';
 
 const r = Router();
+// تنبيه الخزنة يُضاف لأي رد بعد تغيير (لا يمنع العملية)
+r.use((req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => json(req.vaultWarning && body && typeof body === 'object' && !Array.isArray(body) ? { ...body, vault_warning: req.vaultWarning } : body);
+  next();
+});
 const ALL = ['golddesk.loss', 'golddesk.reset', 'golddesk.view', 'golddesk.out', 'golddesk.in', 'golddesk.void', 'golddesk.close', 'golddesk.parties', 'golddesk.import'];
 /** العرض متاح لمن لديه أي صلاحية في الصفحة */
 const USE = requirePerm(...ALL);
@@ -22,6 +29,14 @@ const IMPORT = requirePerm('golddesk.import');
 
 /** أثر الحركة على رصيد العامل */
 // الرصيد والكشف بوزن الذهب فقط (الأحجار تُعرض لوحدها)، والعجز الطبيعي على الذهب
+/** معاملة «تسليم واستلام الذهب»: بعد أي تغيير تُطابَق أرصدة العمال والمكائن مع مخزون الذهب في نفس المعاملة.
+ *  رصيد الخزنة غير الكافي لا يمنع العملية، بل يرجع تنبيهاً (vault_warning) مع الرد */
+const gtx = (req, fn) => tx(async (db) => {
+  const out = await fn(db);
+  req.vaultWarning = vaultWarning(await syncGdVault(db, req.user?.id));
+  return out;
+});
+
 const DELTA = `(case m.dir when 'out' then m.weight when 'in' then -m.weight else m.weight end)`;
 const TODAY = `(now() at time zone 'Asia/Riyadh')::date`;
 const LOCAL = (col) => `(${col} at time zone 'Asia/Riyadh')`;
@@ -182,7 +197,7 @@ r.put('/parties/:id', PARTIES, async (req, res) => {
 /** حذف عامل/مكينة مع حركاته وتقارير جرده؛ تُحفظ نسخة احتياطية في gd_resets قبل الحذف */
 r.delete('/parties/:id', PARTIES, async (req, res) => {
   const id = int(req.params.id);
-  const out = await tx(async (db) => {
+  const out = await gtx(req, async (db) => {
     const p = (await db.query('select * from gd_parties where id=$1 for update', [id])).rows[0];
     if (!p) throw notFound('العامل غير موجود');
     const rows = async (sql) => (await db.query(`select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') j from (${sql}) x`, [id])).rows[0].j;
@@ -203,7 +218,7 @@ r.delete('/parties/:id', PARTIES, async (req, res) => {
 r.post('/parties/:id/merge', PARTIES, async (req, res) => {
   const id = int(req.params.id), into = int(req.body.into, 'العامل المدموج فيه');
   if (id === into) throw bad('اختر عاملاً آخر');
-  const out = await tx(async (db) => {
+  const out = await gtx(req, async (db) => {
     const ps = (await db.query('select * from gd_parties where id = any($1) for update', [[id, into]])).rows;
     const src = ps.find((x) => x.id === id), dst = ps.find((x) => x.id === into);
     if (!src || !dst) throw notFound('العامل غير موجود');
@@ -223,7 +238,7 @@ r.put('/parties/:id/opening', PARTIES, async (req, res) => {
   const w = raw === '' ? 0 : Number(raw);
   if (!Number.isFinite(w) || Math.abs(w) > 1e7) throw bad('الرصيد الافتتاحي غير صالح');
   const v = Math.round(w * 1000) / 1000;
-  await tx(async (db) => {
+  await gtx(req, async (db) => {
     const p = (await db.query('select id, name from gd_parties where id=$1 for update', [id])).rows[0];
     if (!p) throw notFound('العامل غير موجود');
     const old = (await db.query("select coalesce(sum(weight),0)::float s from gd_moves where party_id=$1 and dir='opening' and voided_at is null", [id])).rows[0].s;
@@ -238,7 +253,7 @@ r.put('/parties/:id/opening', PARTIES, async (req, res) => {
 // ------------------------------------------------------------------ المهن ونسب العجز
 r.put('/tasks', PARTIES, async (req, res) => {
   const list = Array.isArray(req.body.tasks) ? req.body.tasks : [];
-  await tx(async (db) => {
+  await gtx(req, async (db) => {
     for (const [i, t] of list.entries()) {
       const name = str(t.name, 'اسم المهنة', { required: true, max: 60 });
       const pct = optPct(t.loss_pct, `نسبة عجز ${name}`) ?? 0;
@@ -333,7 +348,7 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
     await audit(db, req, d === 'out' ? 'golddesk.out' : 'golddesk.in', 'gd_move', m.id, { party: p.name, weight, karat });
     return (await db.query(`select ${MOVE_COLS}, p.name as party_name, p.name_en as party_name_en, p.kind as party_kind ${MOVE_FROM} join gd_parties p on p.id=m.party_id where m.id=$1`, [m.id])).rows[0];
   };
-  const { move, transfer, auto } = await tx(async (db) => {
+  const { move, transfer, auto } = await gtx(req, async (db) => {
     // الباركود (lot): يُورث من الحركة الممسوحة، وإلا يصدر رقم جديد
     let lot, srcLot = null, fresh = false, auto = null;
     const partial = dir === 'in' && refId && (b.partial === true || b.partial === 'true');
@@ -376,7 +391,7 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
 /** تعديل حركة تسليم/استلام: لصاحبها خلال 15 دقيقة، أو للإدارة (العامل والباركود لا يتغيران) */
 r.put('/moves/:id', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.void'), async (req, res) => {
   const id = int(req.params.id);
-  const out = await tx(async (db) => {
+  const out = await gtx(req, async (db) => {
     const m = (await db.query('select * from gd_moves where id=$1 for update', [id])).rows[0];
     if (!m) throw notFound('الحركة غير موجودة');
     if (m.voided_at) throw conflict('الحركة ملغاة');
@@ -415,7 +430,7 @@ r.put('/moves/:id', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.void'),
 r.post('/moves/:id/void', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.void'), async (req, res) => {
   const id = int(req.params.id);
   const reason = str(req.body.reason, 'سبب الإلغاء', { required: true, max: 300 });
-  const out = await tx(async (db) => {
+  const out = await gtx(req, async (db) => {
     const m = (await db.query('select * from gd_moves where id=$1 for update', [id])).rows[0];
     if (!m) throw notFound('الحركة غير موجودة');
     if (m.voided_at) throw conflict('الحركة ملغاة مسبقاً');
@@ -540,7 +555,7 @@ r.post('/lots/:lot/stage', requirePerm('golddesk.out', 'golddesk.in'), async (re
   const lot = int(req.params.lot, 'رقم القطعة');
   const stage = oneOf(req.body.stage, ['made', 'checked', 'ready'], 'المرحلة');
   if (!(await one('select 1 from gd_moves where lot=$1 limit 1', [lot]))) throw notFound('القطعة غير موجودة');
-  const row = await tx(async (db) => {
+  const row = await gtx(req, async (db) => {
     const g = (await db.query('insert into gd_lot_stages(lot, stage, created_by) values ($1,$2,$3) returning id', [lot, stage, req.user.id])).rows[0];
     await audit(db, req, 'golddesk.stage', 'gd_lot', lot, { stage });
     return g;
@@ -611,7 +626,7 @@ r.post('/parties/:id/close', CLOSE, async (req, res) => {
   const id = int(req.params.id);
   const counted = W(req.body.counted, 'الذهب الموجود عند العامل', { allowZero: true });
   const note = str(req.body.note, 'ملاحظة', { max: 500 });
-  const out = await tx(async (db) => {
+  const out = await gtx(req, async (db) => {
     await db.query('select 1 from gd_parties where id=$1 for update', [id]);
     const p = await partyRow(db, id);
     const price = req.body.price !== undefined && req.body.price !== '' ? Number(money(req.body.price, 'سعر الجرام')) : await gramPrice(db);
@@ -749,7 +764,7 @@ r.post('/fix-gold', requirePerm('golddesk.reset'), async (req, res) => {
   const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map((x) => int(x, 'الحركة'));
   if (!ids.length) throw bad('اختر الحركات المراد تصحيحها');
   if (ids.length > 5000) throw bad('عدد كبير جداً');
-  const done = await tx(async (db) => {
+  const done = await gtx(req, async (db) => {
     const rows = (await db.query(`select m.id, m.weight, m.details, ${STONE_G} as stones from gd_moves m where m.id = any($1) and ${FIX_WHERE} for update`, [ids])).rows;
     const fixed = [];
     for (const m of rows) {
@@ -770,7 +785,7 @@ r.post('/fix-gold', requirePerm('golddesk.reset'), async (req, res) => {
 r.post('/reset', requirePerm('golddesk.reset'), async (req, res) => {
   if (String(req.body.confirm || '').trim() !== 'تصفير') throw bad('اكتب كلمة «تصفير» للتأكيد');
   const withParties = req.body.with_parties === true || req.body.with_parties === 'true';
-  const out = await tx(async (db) => {
+  const out = await gtx(req, async (db) => {
     await db.query('lock table gd_moves, gd_closings, gd_parties in exclusive mode');
     const rows = async (t) => (await db.query(`select coalesce(jsonb_agg(to_jsonb(x) order by x.id), '[]') j from ${t} x`)).rows[0].j;
     const backup = { moves: await rows('gd_moves'), closings: await rows('gd_closings'), parties: await rows('gd_parties'), lot_stages: await rows('gd_lot_stages') };
@@ -810,7 +825,7 @@ r.post('/import', IMPORT, sheetUpload.single('file'), async (req, res) => {
   const skip = new Set(String(req.body.skip || '').split('\n').filter(Boolean));
   const replace = new Set(String(req.body.replace || '').split('\n').filter(Boolean));
   const prune = req.body.prune === '1' || req.body.prune === 'true';
-  const result = await tx(async (db) => {
+  const result = await gtx(req, async (db) => {
     let created = 0, opened = 0, replaced = 0, removed = 0, stopped = 0;
     for (const s of sheets) {
       if (skip.has(s.key)) continue;
