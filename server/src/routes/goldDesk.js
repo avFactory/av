@@ -357,6 +357,15 @@ r.post('/moves', requirePerm('golddesk.out', 'golddesk.in'), async (req, res) =>
       if (!r0 || r0.voided_at || !['out', 'in'].includes(r0.dir) || !r0.lot) throw bad('الباركود غير صالح');
       lot = r0.lot;
       await db.query('select pg_advisory_xact_lock(hashtext($1))', [`gdlot:${lot}`]);
+      // الباركود يُستلم فقط ممن هو عنده، ولا يُصرف وهو عند جهة أخرى (إلا من عهدة مشرف تلقائياً)
+      const at = (await db.query(`select m.dir, m.party_id, p.kind, p.name from gd_moves m join gd_parties p on p.id=m.party_id
+        where m.lot=$1 and m.voided_at is null order by m.id desc limit 1`, [lot])).rows[0];
+      if (dir === 'in' && !(at?.dir === 'out' && at.party_id === partyId)) {
+        throw conflict(at?.dir === 'out' ? `الباركود ليس عند هذه الجهة — هو عند ${at.name}` : 'الباركود مستلم مسبقاً (ليس عند أي عامل أو مكينة)');
+      }
+      if (dir === 'out' && at?.dir === 'out' && !(at.kind === 'supervisor' && at.party_id !== partyId)) {
+        throw conflict(at.party_id === partyId ? `الباركود مصروف على ${at.name} أصلاً` : `الباركود مصروف على ${at.name} — استلمه منه أولاً أو استخدم «استلام وتحويل»`);
+      }
       if (partial) {
         // استلام جزئي: الجزء المستلم باركود جديد، والأصلي يبقى عند العامل بالباقي
         const h = await holdingOf(db, lot, partyId);
@@ -760,6 +769,59 @@ r.get('/fix-gold/preview', requirePerm('golddesk.reset'), async (req, res) => {
       (m.weight - ${STONE_G})::float as gold, m.zircon_g::float, m.stone_g::float, m.pearl_g::float, m.diamond_ct::float
     from gd_moves m join gd_parties p on p.id=m.party_id where ${FIX_WHERE} and ($1::timestamptz is null or m.created_at < $1) order by m.created_at`, [before]));
 });
+/** فحص تسلسل كل باركود: استلام من جهة ليس عندها، أو صرف وهو عند جهة أخرى (أخطاء قبل منع ذلك) */
+async function lotErrors(db) {
+  const rows = (await db.query(`select m.id, m.lot, m.dir, m.src_lot, m.party_id, m.weight::float, m.created_at, p.name, p.kind, u.full_name as by_name
+    from gd_moves m join gd_parties p on p.id=m.party_id left join users u on u.id=m.created_by
+    where m.lot is not null and m.voided_at is null order by m.lot, m.id`)).rows;
+  const out = [];
+  let lot = null, holder = null;
+  for (const m of rows) {
+    if (m.lot !== lot) { lot = m.lot; holder = null; if (m.dir === 'in' && m.src_lot) continue; } // بداية باركود جزئي
+    if (m.dir === 'in') {
+      if (!holder || holder.party_id !== m.party_id) {
+        out.push({ type: holder ? 'wrong_receive' : 'double_receive', move_id: m.id, lot: m.lot, weight: m.weight, at: m.created_at, by_name: m.by_name,
+          recorded: { id: m.party_id, name: m.name, kind: m.kind }, actual: holder ? { id: holder.party_id, name: holder.name, kind: holder.kind } : null,
+          fixable: !!holder });
+      }
+      holder = null;
+    } else {
+      if (holder && holder.party_id !== m.party_id && holder.kind !== 'supervisor') {
+        out.push({ type: 'deliver_while_held', move_id: m.id, lot: m.lot, weight: m.weight, at: m.created_at, by_name: m.by_name,
+          recorded: { id: m.party_id, name: m.name, kind: m.kind }, actual: { id: holder.party_id, name: holder.name, kind: holder.kind }, fixable: false });
+      }
+      holder = m;
+    }
+  }
+  return out;
+}
+
+r.get('/lot-errors', requirePerm('golddesk.reset'), async (_req, res) => res.json(await lotErrors(pool)));
+
+/** تصحيح «استلام من جهة ليس عندها الباركود»: الاستلام يُنقل لمن كان الباركود عنده فعلاً (بنسبة عجزه ومهنته) */
+r.post('/lot-errors/fix', requirePerm('golddesk.reset'), async (req, res) => {
+  const ids = Array.isArray(req.body.ids) ? req.body.ids.map((x) => int(x, 'الحركة')) : [];
+  if (!ids.length) throw bad('اختر الحركات');
+  const fixed = await gtx(req, async (db) => {
+    await db.query('lock table gd_moves in share row exclusive mode');
+    const errs = new Map((await lotErrors(db)).filter((e) => e.type === 'wrong_receive').map((e) => [e.move_id, e]));
+    let n = 0;
+    for (const id of ids) {
+      const e = errs.get(id);
+      if (!e) continue;
+      const p = (await db.query('select p.loss_pct, t.name tname, t.loss_pct tloss from gd_parties p left join gd_tasks t on t.id=p.task_id where p.id=$1', [e.actual.id])).rows[0];
+      const pct = p.loss_pct !== null ? Number(p.loss_pct) : Number(p.tloss || 0);
+      await db.query(`update gd_moves set party_id=$2, task=$3, loss_pct=$4,
+          details = coalesce(details, '{}'::jsonb) || jsonb_build_object('lot_fix', jsonb_build_object('from_party', $5::int, 'from_name', $6::text, 'at', now()))
+        where id=$1`, [id, e.actual.id, p.tname, pct, e.recorded.id, e.recorded.name]);
+      await audit(db, req, 'golddesk.lot_fix', 'gd_move', id, { lot: e.lot, from: e.recorded.name, to: e.actual.name, weight: e.weight });
+      n++;
+    }
+    return n;
+  });
+  res.json({ fixed, remaining: await lotErrors(pool) });
+});
+
 r.post('/fix-gold', requirePerm('golddesk.reset'), async (req, res) => {
   const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map((x) => int(x, 'الحركة'));
   if (!ids.length) throw bad('اختر الحركات المراد تصحيحها');

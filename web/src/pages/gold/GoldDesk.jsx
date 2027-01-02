@@ -801,6 +801,7 @@ function SettingsModal({ open, onClose, parties }) {
   return (
     <Modal open wide onClose={onClose} title="العمال والمهن">
       {can('golddesk.import') && <ImportBox onDone={() => { reloadAll(); onClose(); }} />}
+      {can('golddesk.reset') && <LotErrorsBox onDone={reloadAll} />}
       {can('golddesk.reset') && <FixGoldBox onDone={reloadAll} />}
       {can('golddesk.reset') && <ResetBox onDone={() => { reloadAll(); onClose(); }} />}
       {canEdit && <>
@@ -878,6 +879,49 @@ function FixGoldBox({ onDone }) {
             </div>
           )}
           <div className="hrow gap"><Btn kind="ghost" onClick={() => setOpen(false)}>إغلاق</Btn><Btn kind="primary" loading={busy} disabled={!sel.length} onClick={go}>تصحيح {sel.length} حركة</Btn></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const KIND_AR = { machine: 'مكينة', worker: 'عامل', supervisor: 'مشرف' };
+/** أخطاء تسلسل الباركود القديمة: استلام من جهة ليس عندها الباركود (يُصحح بنقله لمن كان عنده)، وغيرها للمراجعة */
+function LotErrorsBox({ onDone }) {
+  const [open, setOpen] = useState(false);
+  const { data: errs, reload, loading } = useFetch(open ? '/gold-desk/lot-errors' : null);
+  const [run, busy] = useAction();
+  const machineFix = (errs || []).filter((e) => e.fixable && e.recorded.kind === 'machine');
+  const workerFix = (errs || []).filter((e) => e.fixable && e.recorded.kind !== 'machine');
+  const other = (errs || []).filter((e) => !e.fixable);
+  const fix = (list, msg) => run(async () => { await api.post('/gold-desk/lot-errors/fix', { ids: list.map((e) => e.move_id) }); reload(); onDone(); }, msg);
+  const rowsOf = (list) => (
+    <table className="table table-sm mb-2">
+      <thead><tr><th>الباركود</th><th>الوقت</th><th>سُجل الاستلام من</th><th>الباركود كان عند</th><th>الوزن</th><th>سجّلها</th></tr></thead>
+      <tbody>{list.map((e) => (
+        <tr key={e.move_id}><td dir="ltr">{String(e.lot).padStart(6, '0')}</td><td className="small text-nowrap">{fmtDT(e.at)}</td>
+          <td>{e.recorded.name} <span className="small text-body-secondary">({KIND_AR[e.recorded.kind]})</span></td>
+          <td>{e.actual ? <>{e.actual.name} <span className="small text-body-secondary">({KIND_AR[e.actual.kind]})</span></> : '—'}</td>
+          <td className="num">{fmtW(e.weight)}</td><td className="small">{e.by_name || ''}</td></tr>
+      ))}</tbody>
+    </table>
+  );
+  const TYPE = { double_receive: 'استلام باركود مستلم مسبقاً', deliver_while_held: 'صرف باركود وهو عند جهة أخرى' };
+  return (
+    <div className="gd-reset gd-fixgold">
+      {!open ? <Btn kind="ghost" onClick={() => setOpen(true)}>🔎 فحص أخطاء الباركود (استلام من غير صاحبه)</Btn> : (
+        <div className="card-body">
+          <b>أخطاء تسلسل الباركود</b>
+          <p className="small mb-2">استلام مسجل من جهة لم يكن الباركود عندها. التصحيح ينقل الاستلام لمن كان الباركود عنده فعلاً، فيرجع رصيد الجهة الخطأ ويُخصم من الجهة الصحيحة. يُحفظ في سجل العمليات.</p>
+          {loading && !errs ? <Loader /> : !errs?.length ? <p className="text-success small">لا توجد أخطاء ✓</p> : <>
+            <h6 className="mt-2">المكائن ({machineFix.length})</h6>
+            {machineFix.length ? <>{rowsOf(machineFix)}<Btn kind="primary" loading={busy} onClick={() => fix(machineFix, 'تم تصحيح أخطاء المكائن')}>تصحيح أخطاء المكائن ({machineFix.length})</Btn></> : <p className="small text-success">لا توجد ✓</p>}
+            <h6 className="mt-3">العمال ({workerFix.length})</h6>
+            {workerFix.length ? <>{rowsOf(workerFix)}<Btn kind="dark" loading={busy} onClick={() => fix(workerFix, 'تم تصحيح أخطاء العمال')}>تصحيح أخطاء العمال ({workerFix.length})</Btn></> : <p className="small text-success">لا توجد ✓</p>}
+            {other.length > 0 && <><h6 className="mt-3">للمراجعة فقط ({other.length})</h6>
+              <ul className="small">{other.map((e) => <li key={e.move_id}>{TYPE[e.type]}: باركود <b dir="ltr">{String(e.lot).padStart(6, '0')}</b> — {e.recorded.name}{e.actual ? ` (كان عند ${e.actual.name})` : ''} · {fmtW(e.weight)} g · {fmtDT(e.at)}</li>)}</ul></>}
+          </>}
+          <div className="hrow gap"><Btn kind="ghost" onClick={() => setOpen(false)}>إغلاق</Btn></div>
         </div>
       )}
     </div>

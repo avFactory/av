@@ -1823,3 +1823,29 @@ test('ربط تسليم واستلام الذهب بالخزنة: التسليم
     await pool.query("delete from settings where key='gd_vault_link'");
   }
 });
+
+test('الباركود: لا يُستلم إلا ممن هو عنده ولا يُصرف وهو عند غيره، وفحص/تصحيح الأخطاء القديمة', async () => {
+  const mk = async (name, kind = 'worker') => (await call('POST', '/gold-desk/parties', { name, kind })).data;
+  const A = await mk('عامل باركود أ'), B = await mk('عامل باركود ب'), M = await mk('مكينة باركود', 'machine');
+  const balOf = async (p) => (await call('GET', '/gold-desk/parties')).data.find((x) => x.id === p.id).balance;
+  const o = (await call('POST', '/gold-desk/moves', { party_id: A.id, dir: 'out', weight: '10', karat: 18 })).data.move;
+  // استلام من المكينة والباركود عند العامل أ: مرفوض
+  const bad1 = await call('POST', '/gold-desk/moves', { party_id: M.id, dir: 'in', weight: '10', karat: 18, ref_id: o.id });
+  assert.equal(bad1.status, 409); assert.match(bad1.data.error, /عند عامل باركود أ/);
+  // صرفه لعامل آخر وهو عند أ: مرفوض
+  const bad2 = await call('POST', '/gold-desk/moves', { party_id: B.id, dir: 'out', weight: '10', karat: 18, ref_id: o.id });
+  assert.equal(bad2.status, 409); assert.match(bad2.data.error, /استلمه منه أولاً/);
+  // استلام وتحويل: مسموح
+  const ok = await call('POST', '/gold-desk/moves', { party_id: A.id, dir: 'in', weight: '10', karat: 18, ref_id: o.id, transfer_to: M.id });
+  assert.equal(ok.status, 200);
+  // خطأ قديم (قبل المنع): استلام مسجل من العامل ب والباركود عند المكينة
+  await pool.query(`insert into gd_moves(party_id, dir, weight, karat, lot, ref_id, loss_pct, created_by) values ($1,'in',9.9,18,$2,$3,0,1)`, [B.id, o.lot, ok.data.transfer.id]);
+  assert.equal(await balOf(B), -9.9);
+  const errs = (await call('GET', '/gold-desk/lot-errors')).data.filter((e) => e.lot === o.lot);
+  assert.equal(errs.length, 1); assert.equal(errs[0].type, 'wrong_receive'); assert.equal(errs[0].actual.id, M.id);
+  const fx = (await call('POST', '/gold-desk/lot-errors/fix', { ids: [errs[0].move_id] })).data;
+  assert.equal(fx.fixed, 1);
+  assert.equal(await balOf(B), 0, 'رجع رصيد الجهة الخطأ');
+  assert.equal(await balOf(M), 0.1, 'الاستلام صار من المكينة');
+  assert.equal(fx.remaining.filter((e) => e.lot === o.lot).length, 0);
+});
