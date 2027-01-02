@@ -183,6 +183,10 @@ function PartyView({ id, onPrintCfg }) {
     if (list.length) { try { await printGoldLabels(list); } catch (e) { toast(e.message, 'bad'); } }
   };
   const doVoid = (reason) => run(async () => { await api.post(`/gold-desk/moves/${voidM.id}/void`, { reason }); setVoidM(null); if (last?.id === voidM.id) setLast(null); reload(); }, 'تم إلغاء الحركة');
+  const unvoid = async (m) => {
+    if (!(await askConfirm(`إرجاع الحركة الملغاة ${m.no} (${fmtW(m.weight)} جم)؟ تعود للكشف والرصيد كما كانت.`))) return;
+    run(async () => { await api.post(`/gold-desk/moves/${m.id}/unvoid`); reload(); }, 'تم إرجاع الحركة');
+  };
   // التعديل مثل الإلغاء: لمن سجّل الحركة خلال 15 دقيقة، أو للإدارة في أي وقت
   const canEditMove = (m) => !m.voided_at && !m.closing_id && (m.dir === 'in' || m.dir === 'out') && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
   const canVoid = (m) => !m.voided_at && !m.closing_id && m.dir !== 'opening' && (canVoidAny || (m.created_by === me?.id && Date.now() - new Date(m.created_at).getTime() < 15 * 60 * 1000));
@@ -268,6 +272,7 @@ function PartyView({ id, onPrintCfg }) {
                     {(m.dir === 'in' || m.dir === 'out') && !m.voided_at && <button type="button" className="btn btn-sm btn-link p-0 me-2" title="طباعة الباركود" onClick={() => print(m)}>🖨</button>}
                     {canEditMove(m) && <button type="button" className="btn btn-sm btn-link p-0 me-2" onClick={() => setEditM(m)}>✏ تعديل</button>}
                     {canVoid(m) && <button type="button" className="btn btn-sm btn-link text-danger p-0" onClick={() => setVoidM(m)}>إلغاء</button>}
+                    {canVoidAny && m.voided_at && (m.dir === 'in' || m.dir === 'out') && <button type="button" className="btn btn-sm btn-link text-success p-0" onClick={() => unvoid(m)}>↩ إرجاع</button>}
                   </td>
                 </tr>
               ))}

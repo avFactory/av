@@ -458,6 +458,37 @@ r.post('/moves/:id/void', requirePerm('golddesk.out', 'golddesk.in', 'golddesk.v
   res.json({ ok: true, party: await partyRow(pool, out) });
 });
 
+/** إرجاع حركة ملغاة (للإدارة): تعود كما كانت، ويُعاد أثرها على مخزون الألماس؛ يُرفض إن كان يُفسد تسلسل الباركود */
+r.post('/moves/:id/unvoid', requirePerm('golddesk.void'), async (req, res) => {
+  const id = int(req.params.id);
+  const out = await gtx(req, async (db) => {
+    const m = (await db.query('select * from gd_moves where id=$1 for update', [id])).rows[0];
+    if (!m) throw notFound('الحركة غير موجودة');
+    if (!m.voided_at) throw conflict('الحركة ليست ملغاة');
+    if (!['out', 'in'].includes(m.dir)) throw conflict('يمكن إرجاع حركات التسليم والاستلام فقط');
+    if (m.lot) await db.query('select pg_advisory_xact_lock(hashtext($1))', [`gdlot:${m.lot}`]);
+    const before = m.lot ? (await lotErrors(db)).filter((e) => e.lot === m.lot).length : 0;
+    await db.query('update gd_moves set voided_at=null, voided_by=null, void_reason=null where id=$1', [id]);
+    if (m.lot) {
+      const errs = (await lotErrors(db)).filter((e) => e.lot === m.lot);
+      if (errs.length > before) {
+        const e = errs.find((x) => x.move_id === id) || errs[0];
+        throw conflict(e.type === 'wrong_receive' ? `لا يمكن الإرجاع: الباركود وقتها كان عند ${e.actual.name} وليس ${e.recorded.name}`
+          : e.type === 'double_receive' ? 'لا يمكن الإرجاع: الباركود مستلم بحركة أخرى' : `لا يمكن الإرجاع: الباركود مصروف على ${e.actual?.name || 'جهة أخرى'} في نفس الوقت`);
+      }
+    }
+    // إعادة أثر الألماس: نسخة جديدة من كل حركة ألماس عكسها الإلغاء
+    for (const sm of (await db.query(`select o.* from stone_movements o where o.gd_move_id=$1 and o.kind <> 'reversal'
+        and exists (select 1 from stone_movements r where r.reverses_id=o.id)`, [id])).rows) {
+      await db.query(`insert into stone_movements(lot_id, kind, carats, count, gd_party_id, gd_move_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [sm.lot_id, sm.kind, sm.carats, sm.count, sm.gd_party_id, id, `${sm.note || ''} — إرجاع الحركة الملغاة`, req.user.id]);
+    }
+    await audit(db, req, 'golddesk.unvoid', 'gd_move', id, { no: m.no, weight: m.weight, dir: m.dir, was_reason: m.void_reason });
+    return m.party_id;
+  });
+  res.json({ ok: true, party: await partyRow(pool, out) });
+});
+
 /** البحث برقم الحركة أو بمسح الباركود (G10327) */
 r.get('/moves/lookup', USE, async (req, res) => {
   const code = normalizeScan(req.query.code).toUpperCase();

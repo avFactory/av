@@ -1849,3 +1849,23 @@ test('الباركود: لا يُستلم إلا ممن هو عنده ولا ي�
   assert.equal(await balOf(M), 0.1, 'الاستلام صار من المكينة');
   assert.equal(fx.remaining.filter((e) => e.lot === o.lot).length, 0);
 });
+
+test('إرجاع حركة ملغاة للإدارة: تعود للرصيد، ويُرفض إن أفسد تسلسل الباركود', async () => {
+  const mk = async (name, kind = 'worker') => (await call('POST', '/gold-desk/parties', { name, kind })).data;
+  const A = await mk('عامل إرجاع أ'), B = await mk('عامل إرجاع ب');
+  const balOf = async (p) => (await call('GET', '/gold-desk/parties')).data.find((x) => x.id === p.id).balance;
+  const o = (await call('POST', '/gold-desk/moves', { party_id: A.id, dir: 'out', weight: '8', karat: 18 })).data.move;
+  await call('POST', `/gold-desk/moves/${o.id}/void`, { reason: 'خطأ' });
+  assert.equal(await balOf(A), 0);
+  assert.equal((await call('POST', `/gold-desk/moves/${o.id}/unvoid`)).status, 200);
+  assert.equal(await balOf(A), 8, 'رجعت الحركة');
+  assert.equal((await call('POST', `/gold-desk/moves/${o.id}/unvoid`)).status, 409, 'ليست ملغاة');
+  // استلام ملغى ثم صُرف الباركود لغيره عبر استلام جديد: إرجاع الاستلام الملغى يُفسد التسلسل → مرفوض
+  const i1 = (await call('POST', '/gold-desk/moves', { party_id: A.id, dir: 'in', weight: '8', karat: 18, ref_id: o.id })).data.move;
+  await call('POST', `/gold-desk/moves/${i1.id}/void`, { reason: 'خطأ' });
+  await call('POST', '/gold-desk/moves', { party_id: A.id, dir: 'in', weight: '8', karat: 18, ref_id: o.id });
+  const r = await call('POST', `/gold-desk/moves/${i1.id}/unvoid`);
+  assert.equal(r.status, 409); assert.match(r.data.error, /مستلم/);
+  assert.equal(await balOf(A), 0);
+  void B;
+});
