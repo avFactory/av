@@ -404,7 +404,7 @@ function MoveForm({ dir, party, tasks, prefill, onSaved, onCancel }) {
     if (!c) return;
     run(async () => {
       const m = await api.get(`/gold-desk/moves/lookup?code=${encodeURIComponent(c)}`);
-      if (m.voided_at) throw new Error('هذه الحركة ملغاة');
+      if (m.voided_at) throw new Error(`حركة الباركود ${c} ملغاة (${m.party_name}) — ارجعها من كشف ${m.party_name} بزر «↩ إرجاع»`);
       if (dir === 'in' && !(m.dir === 'out' && m.party_id === party.id)) toast(m.dir === 'out' ? `انتبه: هذا الباركود مسلّم إلى ${m.party_name} وليس ${party.name}` : `انتبه: هذا الباركود مستلم من ${m.party_name} ولم يُسلَّم لـ ${party.name}`, 'bad');
       if (dir === 'out' && m.dir === 'out' && m.party_kind !== 'supervisor') toast(`انتبه: هذا الباركود ما زال عند ${m.party_name} ولم يُستلم منه`, 'bad');
       setRefMove(m); setCode('');

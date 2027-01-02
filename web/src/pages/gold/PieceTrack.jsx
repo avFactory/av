@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { fmtW } from '../../format.js';
 import { useAuth } from '../../auth.jsx';
-import { Card, LinkBtn, Badge, useToast } from '../../ui.jsx';
+import { Card, LinkBtn, Badge, useToast, askConfirm } from '../../ui.jsx';
 import { moveCode } from '../../goldLabel.js';
 import { detailsText, karatLabel, shapeName } from './Stones.jsx';
 
@@ -101,8 +101,19 @@ const stones = (m) => [['zircon_g', 'زركون', 'g'], ['diamond_ct', 'ألما
   .filter(([k]) => Number(m[k]) > 0).map(([k, l, u]) => `${l} ${Number(m[k])}${u}`).join(' · ');
 
 /** تتبع قطعة الذهب برقمها: مراحلها بين العمال والمكائن، وعند من هي الآن */
-export default function PieceTrack({ t, onStage }) {
+export default function PieceTrack({ t: t0, onStage }) {
   const { can } = useAuth();
+  const toast = useToast();
+  // نسخة محلية تُحدَّث بعد إرجاع حركة ملغاة
+  const [t, setT] = useState(t0);
+  useEffect(() => setT(t0), [t0]);
+  const unvoid = async (m) => {
+    if (!(await askConfirm(`إرجاع الحركة الملغاة (${m.dir === 'out' ? 'تسليم إلى' : 'استلام من'} ${m.party_name}، ${fmtW(m.weight)} جم)؟`))) return;
+    try {
+      await api.post(`/gold-desk/moves/${m.id}/unvoid`);
+      setT(await api.get(`/gold-desk/lots/${t.lot}`)); toast('تم إرجاع الحركة'); onStage?.();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
   const code = moveCode({ lot: t.lot });
   const live = t.moves.filter((m) => !m.voided_at);
   const first = live[0];
@@ -121,7 +132,8 @@ export default function PieceTrack({ t, onStage }) {
               {m.src_lot === t.lot && m.lot !== t.lot && <span className="pt-task">باركود جديد {moveCode(m)}</span>}
               {m.src_lot && m.lot === t.lot && <span className="pt-task">من باركود {moveCode({ lot: m.src_lot })}</span>}{m.task ? <span className="pt-task">{m.task}</span> : null}
               <div className="small"><b dir="ltr">{fmtW(m.gross ?? m.weight)} g</b>{stones(m) ? ` (ذهب ${fmtW(m.weight)})` : ''}{m.karat ? ` · عيار ${karatLabel(m)}` : ''}{stones(m) ? ` · ${stones(m)}` : ''}{m.details ? ` · ${detailsText(m.details)}` : ''}</div>
-              <div className="small text-body-secondary">{when(m.created_at)} · {m.by_name || ''}{m.voided_at ? ` · ملغاة: ${m.void_reason || ''}` : ''}</div>
+              <div className="small text-body-secondary">{when(m.created_at)} · {m.by_name || ''}{m.voided_at ? ` · ملغاة: ${m.void_reason || ''}` : ''}
+                {m.voided_at && can('golddesk.void') && ['in', 'out'].includes(m.dir) && <button type="button" className="btn btn-sm btn-link text-success p-0 ms-2" onClick={() => unvoid(m)}>↩ إرجاع</button>}</div>
             </div>
           </li>
         ))}

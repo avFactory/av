@@ -1869,3 +1869,16 @@ test('إرجاع حركة ملغاة للإدارة: تعود للرصيد، و�
   assert.equal(await balOf(A), 0);
   void B;
 });
+
+test('باركود بدأ باستلام ثم أُلغي: يظهر بالبحث كملغى، ويمكن إرجاعه', async () => {
+  const A = (await call('POST', '/gold-desk/parties', { name: 'عامل باركود استلام' })).data;
+  const i = (await call('POST', '/gold-desk/moves', { party_id: A.id, dir: 'in', weight: '5', karat: 18 })).data.move;
+  assert.ok(i.lot);
+  await call('POST', `/gold-desk/moves/${i.id}/void`, { reason: 'خطأ' });
+  const lk = await call('GET', `/gold-desk/moves/lookup?code=${i.lot}`);
+  assert.equal(lk.status, 200); assert.ok(lk.data.voided_at, 'يظهر كملغى');
+  assert.equal((await call('GET', `/gold-desk/lots/${i.lot}`)).status, 200);
+  const u = await call('POST', `/gold-desk/moves/${i.id}/unvoid`);
+  assert.equal(u.status, 200, u.data.error);
+  assert.equal((await call('GET', `/gold-desk/lot-errors`)).data.filter((e) => e.lot === i.lot).length, 0);
+});

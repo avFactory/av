@@ -501,6 +501,8 @@ r.get('/moves/lookup', USE, async (req, res) => {
     const mm = code.match(/^(?:GD-?)?(\d{1,9})$/);
     if (!mm) throw bad('رمز غير صالح');
     m = await one(`${sel} where m.lot=$1 and m.voided_at is null order by m.id desc limit 1`, [Number(mm[1])]);
+    // كل حركاته ملغاة: تُعرض آخر حركة ملغاة (يمكن إرجاعها من الكشف)
+    if (!m) m = await one(`${sel} where m.lot=$1 order by m.id desc limit 1`, [Number(mm[1])]);
   }
   if (!m) throw notFound(`لا توجد حركة بالباركود ${code}`);
   if (m.dir === 'out' && m.lot && !m.voided_at) m.holding = await holdingOf(pool, m.lot, m.party_id);
@@ -808,7 +810,7 @@ async function lotErrors(db) {
   const out = [];
   let lot = null, holder = null;
   for (const m of rows) {
-    if (m.lot !== lot) { lot = m.lot; holder = null; if (m.dir === 'in' && m.src_lot) continue; } // بداية باركود جزئي
+    if (m.lot !== lot) { lot = m.lot; holder = null; if (m.dir === 'in') continue; } // باركود يبدأ باستلام (جديد أو جزئي)
     if (m.dir === 'in') {
       if (!holder || holder.party_id !== m.party_id) {
         out.push({ type: holder ? 'wrong_receive' : 'double_receive', move_id: m.id, lot: m.lot, weight: m.weight, at: m.created_at, by_name: m.by_name,
