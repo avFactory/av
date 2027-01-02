@@ -45,7 +45,7 @@ export default function Inventory() {
       {tab === 'rec' && <Reconciliation />}
       {tab === 'items' && <Items />}
       {tab === 'products' && <ProductsStock />}
-      {tab === 'moves' && <div className="card card-body"><Link className="link" to="/sup/log">فتح سجل حركات الذهب الكامل مع التصفية والتصدير ←</Link></div>}
+      {tab === 'moves' && <div className="card card-body"><Link className="link" to="/gold">حركات الذهب مع العمال والمكائن: «تسليم واستلام الذهب» ←</Link></div>}
 
       <Modal open={m?.type === 'worker'} onClose={() => setM(null)} title="تحويل ذهب من الخزنة إلى عامل (عهدة عامة)">
         {m?.type === 'worker' && <>
@@ -100,7 +100,6 @@ function GeneralCustodies() {
         ['الوزن', (c) => <b className="n">{fmtW(c.weight_issued)}</b>], ['نسبة العجز', (c) => `${Number(c.loss_rate_snapshot)}%`],
         ['الحالة', (c) => (c.status === 'under_review' ? <Badge tone="warn">تحت المراجعة</Badge> : c.worker_ack_at ? <Badge tone="ok">قبِلها العامل</Badge> : c.worker_rejected_at ? <Badge tone="bad">رفضها: {c.worker_reject_reason}</Badge> : <Badge tone="warn">بانتظار القبول</Badge>)],
         ['التاريخ', (c) => fmtDT(c.issued_at)], ['بواسطة', 'issued_by'],
-        ['', (c) => can('custody.receive') && c.status === 'open' && <Link className="btn btn-dark btn-sm" to={`/sup/receive?worker=${c.worker_id}`}>استلام</Link>],
       ]} />
     </Card>
   );

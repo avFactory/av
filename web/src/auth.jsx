@@ -35,7 +35,7 @@ export function homeFor(me) {
   if (!me) return '/login';
   if (me.role_code === 'customer') return '/store';
   if (me.perms.includes('worker.self')) return '/w';
-  if (me.perms.includes('custody.issue') || me.perms.includes('custody.receive')) return '/sup';
+  // النظام القديم للعهد أُلغي: المشرفون يبدؤون من «تسليم واستلام الذهب»
   if (me.perms.some((p) => p.startsWith('golddesk.'))) return '/gold';
   if (me.perms.includes('dashboard.view')) return '/admin';
   if (me.perms.includes('inventory.view')) return '/admin/inventory';

@@ -14,13 +14,6 @@ import Register from './pages/Register.jsx';
 import ForcePassword from './pages/ForcePassword.jsx';
 
 const L = (f) => lazy(f);
-const SupHome = L(() => import('./pages/sup/Home.jsx'));
-const Issue = L(() => import('./pages/sup/Issue.jsx'));
-const Receive = L(() => import('./pages/sup/Receive.jsx'));
-const Workers = L(() => import('./pages/sup/Workers.jsx'));
-const WorkerProfile = L(() => import('./pages/sup/WorkerProfile.jsx'));
-const Review = L(() => import('./pages/sup/Review.jsx'));
-const Log = L(() => import('./pages/sup/Log.jsx'));
 const Batch = L(() => import('./pages/sup/Batch.jsx'));
 const Scan = L(() => import('./pages/sup/Scan.jsx'));
 const D3Work = L(() => import('./pages/worker/D3Work.jsx'));
@@ -74,7 +67,6 @@ const WOrder = L(() => import('./pages/worker/Order.jsx'));
 const WHistory = L(() => import('./pages/worker/History.jsx'));
 const WScan = L(() => import('./pages/worker/Scan.jsx'));
 const WLosses = L(() => import('./pages/worker/Losses.jsx'));
-const LossAdvances = L(() => import('./pages/admin/LossAdvances.jsx'));
 const Catalog = L(() => import('./pages/store/Catalog.jsx'));
 const Product = L(() => import('./pages/store/Product.jsx'));
 const Cart = L(() => import('./pages/store/Cart.jsx'));
@@ -125,13 +117,6 @@ export default function App() {
         <Route path="/print/worker-statement/:id" element={S(<WorkerStatementPrint />, ['workers.view', 'custody.issue', 'custody.receive'])} />
 
         <Route element={<Guard staff><StaffLayout /></Guard>}>
-          <Route path="/sup" element={S(<SupHome />, ['custody.issue', 'custody.receive', 'custody.view_all'])} />
-          <Route path="/sup/issue" element={S(<Issue />, ['custody.issue'])} />
-          <Route path="/sup/receive" element={S(<Receive />, ['custody.receive'])} />
-          <Route path="/sup/workers" element={S(<Workers />, ['workers.view', 'custody.issue', 'custody.receive'])} />
-          <Route path="/sup/workers/:id" element={S(<WorkerProfile />, ['workers.view', 'custody.issue', 'custody.receive'])} />
-          <Route path="/sup/review" element={S(<Review />, ['loss.review', 'loss.investigate', 'loss.approve'])} />
-          <Route path="/sup/log" element={S(<Log />, ['custody.view_all', 'inventory.view', 'reports.view'])} />
           <Route path="/sup/batch/:id" element={S(<Batch />)} />
           <Route path="/sup/scan" element={S(<Scan />, ['scan.use', 'orders.view'])} />
           <Route path="/sup/casting" element={S(<Casting />, ['custody.issue', 'custody.receive', 'orders.advance'])} />
@@ -155,12 +140,14 @@ export default function App() {
           <Route path="/admin/gold-dealers" element={S(<GoldDealers />, ['dashboard.view', 'inventory.manage', 'finance.view'])} />
           <Route path="/admin/customer-gold" element={S(<CustomerGold />, ['dashboard.view', 'finance.view', 'customers.view'])} />
           <Route path="/admin/submissions" element={S(<Submissions />, ['finance.view'])} />
+          {/* النظام القديم للعهد (تسليم/استلام/العمال والعهد/مراجعة العجز/سلف العجز/السجل) أُلغي واعتُمد «تسليم واستلام الذهب»:
+              الصفحات القديمة تحوّل إليه، والبيانات القديمة محفوظة في قاعدة البيانات كما هي */}
+          {['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/workers/:id', '/sup/review', '/sup/log', '/admin/loss-advances'].map((p) => <Route key={p} path={p} element={<Navigate to="/gold" replace />} />)}
           <Route path="/sup/schedule" element={S(<Schedule />, ['schedule.view'])} />
           <Route path="/sup/shortages" element={S(<Shortages />, ['shortages.view'])} />
           <Route path="/admin/findings" element={S(<Findings />, ['inventory.view', 'custody.issue', 'findings.manage'])} />
           <Route path="/admin/products" element={S(<Products />, ['products.manage'])} />
           <Route path="/admin/pricing" element={S(<Pricing />, ['pricing.manage', 'links.pricing', 'links.pricing_short'])} />
-          <Route path="/admin/loss-advances" element={S(<LossAdvances />, ['loss.advances', 'loss.approve'])} />
           <Route path="/admin/labor" element={S(<Labor />, ['labor.manage'])} />
           <Route path="/admin/invoices" element={S(<Invoices />, ['finance.view'])} />
           <Route path="/admin/invoices/:id" element={S(<InvoiceView />, ['finance.view'])} />

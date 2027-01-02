@@ -174,8 +174,8 @@ export default function OrderDetail() {
         <Card title={<span>المرحلة الحالية: {o.stage_name}</span>} actions={<span className="small muted">{o.worker_name ? `العامل: ${o.worker_name}` : ''}</span>}>
           <div className="progress mb"><div style={{ width: `${Math.round(((o.stage_seq - 1) / Math.max(1, stages.length - 1)) * 100)}%` }} /></div>
           <div className="hrow gap wrap">
-            {cur?.handles_gold && !openCust.length && can('custody.issue') && <LinkBtn kind="primary" to={`/sup/issue?order=${o.id}${o.assigned_worker_id ? `&worker=${o.assigned_worker_id}` : ''}`}>تسليم الذهب لعامل</LinkBtn>}
-            {can('custody.receive') && openCust.filter((c) => c.status === 'open').map((c) => <LinkBtn key={c.id} kind="dark" to={`/sup/receive?worker=${c.worker_id}`}>استلام من {c.worker_name}</LinkBtn>)}
+            {/* التسليم والاستلام صار من «تسليم واستلام الذهب» (النظام القديم للعهد أُلغي) */}
+            {cur?.handles_gold && can('golddesk.out', 'golddesk.in') && <LinkBtn kind="primary" to="/gold">تسليم واستلام الذهب</LinkBtn>}
             {can('custody.receive') && openCust.filter((c) => c.status === 'open').map((c) => <Btn key={`w${c.id}`} kind="ghost" onClick={() => setWithdraw(c)}>سحب من {c.worker_name}</Btn>)}
             {can('custody.receive') && openCust.filter((c) => c.status === 'open').map((c) => <Btn key={`p${c.id}`} kind="ghost" onClick={() => setPart({ ...c, order_id: o.id, order_no: o.order_no })}>استلام جزء من {c.worker_name}</Btn>)}
             {can('custody.issue') && can('custody.receive') && openCust.filter((c) => c.status === 'open' && !(pendTr || []).some((t) => t.custody_id === c.id)).map((c) => <Btn key={`t${c.id}`} kind="ghost" onClick={() => setTransfer(c)}>↪ تحويل من {c.worker_name} لعامل آخر</Btn>)}

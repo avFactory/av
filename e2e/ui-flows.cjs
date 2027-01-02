@@ -33,44 +33,27 @@ async function sign(page) {
   // 1) admin: visit all pages
   const a = await newPage(browser, { width: 1366, height: 900 });
   await login(a, 'admin', 'ChangeMe!2026');
-  const routes = ['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/review', '/sup/log', '/sup/scan', '/orders', '/orders/new', '/orders/1', '/admin', '/admin/employees', '/admin/roles', '/admin/customers', '/admin/customers/1',
+  const routes = ['/gold', '/sup/pieces', '/admin/gold-loss', '/admin/api-keys', '/sup/scan', '/orders', '/orders/new', '/orders/1', '/admin', '/admin/employees', '/admin/roles', '/admin/customers', '/admin/customers/1',
     '/admin/stages', '/admin/inventory', '/admin/inventory?tab=counts', '/admin/inventory?tab=rec', '/admin/inventory?tab=items', '/admin/inventory?tab=products', '/admin/stones', '/admin/products', '/admin/labor',
     '/admin/invoices', '/admin/payments', '/admin/expenses', '/admin/reports', '/admin/audit', '/admin/settings', '/notifications', '/account', '/print/labels?ids=1,2,3'];
   for (const r of routes) {
     await a.goto(BASE + r); await a.waitForLoadState('networkidle'); await a.waitForTimeout(150);
     const err = await a.locator('.alert-bad').count();
     if (err) problems.push(`[alert] ${r}: ${await a.locator('.alert-bad').first().innerText()}`);
-    if (['/sup', '/admin', '/orders/1', '/admin/stages', '/admin/inventory?tab=rec', '/sup/workers'].includes(r)) await a.screenshot({ path: SHOTS + 'admin' + r.replace(/[/?=]/g, '_') + '.png', fullPage: true });
+    if (['/gold', '/admin', '/orders/1', '/admin/stages', '/admin/inventory?tab=rec'].includes(r)) await a.screenshot({ path: SHOTS + 'admin' + r.replace(/[/?=]/g, '_') + '.png', fullPage: true });
   }
-  // 2) legacy custody issue flow via UI (production manager)
+  // 2) النظام القديم للعهد أُلغي: الصفحات القديمة تحوّل إلى «تسليم واستلام الذهب»، والمشرف يبدأ منه
   const s = await newPage(browser, { width: 1280, height: 900 });
   await login(s, 'demo_pm', 'Demo#2026');
+  if (!s.url().includes('/gold')) problems.push(`[landing] supervisor lands on ${s.url()} not /gold`);
   await s.screenshot({ path: SHOTS + 'sup_home.png', fullPage: true });
-  await s.click('.big-action.ba-issue');
-  await s.fill('input[type=search]', 'تجريبي 6');
-  await s.click('.pick >> text=عامل تجريبي 6');
-  await s.locator('.pick').first().click();
-  await s.waitForSelector('.line-item');
-  const w = s.locator('.line-item input.weight').first();
-  if (!(await w.inputValue())) await w.fill('12.5');
-  await s.screenshot({ path: SHOTS + 'sup_issue.png', fullPage: true });
-  await s.click('button:has-text("تأكيد التسليم")');
-  await s.waitForSelector('text=أُرسل للعامل إشعار', { timeout: 8000 });
-  // 3) receive from worker 1 with abnormal loss
-  await s.goto(BASE + '/sup/receive');
-  await s.locator('.pick:not([disabled])').first().click();
-  await s.waitForSelector('.line-item');
-  await s.locator('.line-item input[type=checkbox]').first().check();
-  await s.locator('.line-item input.weight').first().fill('12.4');
-  await s.waitForTimeout(200);
-  await s.screenshot({ path: SHOTS + 'sup_receive_calc.png', fullPage: true });
-  const reason = s.locator('.line-item textarea');
-  if (await reason.count()) await reason.first().fill('اختبار واجهة: تطاير');
-  await s.click('button:has-text("تأكيد الاستلام")');
-  await s.waitForSelector('text=تم الاستلام', { timeout: 8000 });
-  await s.screenshot({ path: SHOTS + 'sup_receive_done.png', fullPage: true });
-  await s.goto(BASE + '/sup/review'); await s.waitForLoadState('networkidle');
-  await s.screenshot({ path: SHOTS + 'sup_review.png', fullPage: true });
+  for (const r of ['/sup', '/sup/issue', '/sup/receive', '/sup/workers', '/sup/review', '/sup/log', '/admin/loss-advances']) {
+    await s.goto(BASE + r); await s.waitForTimeout(300);
+    if (new URL(s.url()).pathname !== '/gold') problems.push(`[legacy] ${r} not redirected to /gold`);
+  }
+  for (const t of ['تسليم ذهب للعامل', 'استلام ذهب من العامل', 'العمال والعهد', 'مراجعة العجز', 'سلف العجز']) {
+    if (await s.locator(`a.nav-link:text-is("${t}")`).count()) problems.push(`[legacy] menu still shows ${t}`);
+  }
   // supervisor mobile
   const sm = await newPage(browser, { width: 390, height: 844 });
   await login(sm, 'demo_pm', 'Demo#2026');
@@ -79,22 +62,25 @@ async function sign(page) {
   const wk = await newPage(browser, { width: 390, height: 844 });
   await login(wk, 'demo_w6', 'Demo#2026');
   await wk.screenshot({ path: SHOTS + 'worker_home.png', fullPage: true });
-  await wk.locator('a.task:has-text("بانتظار قبولك"), a.task:has-text("جارٍ العمل")').first().click();
-  await wk.waitForLoadState('networkidle');
-  await wk.waitForSelector('button:has-text("قبول الاستلام"), button:has-text("إنهاء المرحلة وتسليمها")');
-  // القبول = بدء العمل: لا زر "بدء العمل" ولا "إيقاف مؤقت"
-  if (await wk.locator('button:has-text("قبول الاستلام")').count()) { await wk.click('button:has-text("قبول الاستلام")'); await wk.waitForSelector('button:has-text("إنهاء المرحلة وتسليمها")'); }
-  if (await wk.locator('button:has-text("بدء العمل"), button:has-text("إيقاف مؤقت")').count()) problems.push('start/pause buttons still shown');
-  await wk.waitForTimeout(300);
-  // العامل لا يسجل أوزاناً (لا يملك ميزاناً) — المشرف يعتمد الوزن الفعلي عند الاستلام
-  if (await wk.locator('text=تسجيل الأوزان').count()) problems.push('worker still sees weights section');
-  wk.on('dialog', (d) => d.accept());
-  await wk.click('button:has-text("إنهاء المرحلة وتسليمها")'); await wk.waitForTimeout(300);
-  // نافذة التأكيد في منتصف الصفحة
-  await wk.waitForSelector('.cdlg', { timeout: 3000 });
-  await wk.screenshot({ path: SHOTS + 'confirm-dialog.png' });
-  await wk.click('.cdlg .btn-primary'); await wk.waitForTimeout(700);
-  await wk.screenshot({ path: SHOTS + 'worker_custody.png', fullPage: true });
+  // مهام العامل كانت تأتي من تسليم النظام القديم؛ تُختبر فقط إن وُجدت
+  if (await wk.locator('a.task:has-text("بانتظار قبولك"), a.task:has-text("جارٍ العمل")').count()) {
+    await wk.locator('a.task:has-text("بانتظار قبولك"), a.task:has-text("جارٍ العمل")').first().click();
+    await wk.waitForLoadState('networkidle');
+    await wk.waitForSelector('button:has-text("قبول الاستلام"), button:has-text("إنهاء المرحلة وتسليمها")');
+    // القبول = بدء العمل: لا زر "بدء العمل" ولا "إيقاف مؤقت"
+    if (await wk.locator('button:has-text("قبول الاستلام")').count()) { await wk.click('button:has-text("قبول الاستلام")'); await wk.waitForSelector('button:has-text("إنهاء المرحلة وتسليمها")'); }
+    if (await wk.locator('button:has-text("بدء العمل"), button:has-text("إيقاف مؤقت")').count()) problems.push('start/pause buttons still shown');
+    await wk.waitForTimeout(300);
+    // العامل لا يسجل أوزاناً (لا يملك ميزاناً) — المشرف يعتمد الوزن الفعلي عند الاستلام
+    if (await wk.locator('text=تسجيل الأوزان').count()) problems.push('worker still sees weights section');
+    wk.on('dialog', (d) => d.accept());
+    await wk.click('button:has-text("إنهاء المرحلة وتسليمها")'); await wk.waitForTimeout(300);
+    // نافذة التأكيد في منتصف الصفحة
+    await wk.waitForSelector('.cdlg', { timeout: 3000 });
+    await wk.screenshot({ path: SHOTS + 'confirm-dialog.png' });
+    await wk.click('.cdlg .btn-primary'); await wk.waitForTimeout(700);
+    await wk.screenshot({ path: SHOTS + 'worker_custody.png', fullPage: true });
+  }
   await wk.goto(BASE + '/w/losses'); await wk.waitForLoadState('networkidle');
   await wk.screenshot({ path: SHOTS + 'worker_losses.png', fullPage: true });
   // 5) store

@@ -35,8 +35,8 @@ export default function Dashboard() {
       {(canGold || canOrg) && <h3 className="mb">الذهب (جرام صافي عيار 24)</h3>}
       {canGold && <div className="grid g4 mb">
         <Stat label="إجمالي الذهب في المصنع" value={fmtW(s.gold_in_factory)} unit="جم" tone="gold" sub="خزنة + طلبات + عمال + مكائن + خامات + بقايا + جاهز + معلق" />
-        <Stat label="لدى العمال" value={fmtW(s.gold_with_people)} unit="جم" to="/sup/workers" />
-        <Stat label="في المكائن" value={fmtW(s.gold_in_machines)} unit="جم" to="/sup/workers" />
+        <Stat label="لدى العمال" value={fmtW(s.gold_with_people)} unit="جم" to="/gold" />
+        <Stat label="في المكائن" value={fmtW(s.gold_in_machines)} unit="جم" to="/gold" />
         <Stat label="في الخامات" value={fmtW(s.gold_in_findings)} unit="جم" to="/admin/findings" sub="سلاسل، أقفال، كور سحب…" />
         <Stat label="في المخزون (الخزنة)" value={fmtW(s.gold_in_vault)} unit="جم" to="/admin/inventory" sub={`تحت التشغيل ${fmtW(s.gold_in_orders)} · بقايا ${fmtW(s.gold_scrap)}`} />
         <Stat label="الذهب لدى جمل الصافي" value={dl ? fmtW(dl.total) : '…'} unit="جم" to="/admin/gold-dealers" sub={dl ? dl.dealers.filter((d) => d.active).map((d) => `${d.name} ${fmtW(d.balance)}`).join(' · ') : ''} />

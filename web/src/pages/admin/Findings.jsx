@@ -31,7 +31,6 @@ export default function Findings() {
     <Page title="خامات المصنع" inline actions={<div className="page-tabs-row">
       <span className="small text-body-secondary">بالمخزون <b dir="ltr">{fmtW(sumW)}</b> جم · لدى العمال <b dir="ltr">{fmtW(sumWk)}</b> جم</span>
       <span className="d-flex gap-2">
-        {can('custody.issue') && <Link className="btn btn-outline-secondary" to="/sup/issue?mode=general&src=findings">صرف لعامل (عهدة عامة)</Link>}
         {manage && <Btn onClick={() => setF({ name: '', category: data.categories[0], material_id: mats[0]?.id || '', unit_weight: '', sku: '', notes: '' })}>خامة جديدة</Btn>}
       </span>
     </div>}>
