@@ -55,3 +55,13 @@ export async function syncGdVault(db, userId = null) {
 
 export const vaultWarning = (s) => (s?.negative?.length
   ? `تنبيه: رصيد الخزنة لا يكفي — ${s.negative.map((n) => `${n.name}: ${n.balance.toFixed(3)} جم`).join('، ')}` : null);
+
+/** ذهب «تسليم واستلام الذهب» بالصافي عيار 24 (والوزن القائم) لنوع جهة معينة؛ kinds مثل ['worker','supervisor'] أو ['machine'] أو null للكل.
+ *  يُقرأ من الحركات مباشرة (لا يعتمد على بدء الربط بالخزنة) */
+export const gdGoldSql = (kinds) => `(select coalesce(sum(x.sgn * x.w * x.karat / 24.0), 0)::numeric(16,4) from (
+    select case m.dir when 'in' then -1 else 1 end as sgn, coalesce((k->>'karat')::int, m.karat, 18) as karat,
+      case when k is null then m.weight
+           else m.weight * (k->>'weight')::numeric / nullif((select sum((z->>'weight')::numeric) from jsonb_array_elements(m.details->'karats') z), 0) end as w
+    from gd_moves m join gd_parties p on p.id = m.party_id
+    left join lateral jsonb_array_elements(case when jsonb_typeof(m.details->'karats')='array' then m.details->'karats' end) k on true
+    where m.voided_at is null${kinds ? ` and p.kind in (${kinds.map((k) => `'${k}'`).join(',')})` : ''}) x)`;

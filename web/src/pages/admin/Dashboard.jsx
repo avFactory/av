@@ -9,10 +9,12 @@ export default function Dashboard() {
   const { me, can } = useAuth();
   // كل قسم حسب صلاحيته في «الأدوار والصلاحيات ← لوحة الإحصائيات»
   const canGold = can('dashboard.gold'), canOrg = can('dashboard.org'), canFin = can('dashboard.finance');
-  const { data: s } = useFetch('/admin/stats', { live: ['orders', 'gold_ledger', 'settlements'] });
+  const { data: s } = useFetch('/admin/stats', { live: ['orders', 'gold_ledger', 'settlements', 'gd_moves'] });
   const { data: cg } = useFetch(canGold ? '/admin/customer-gold' : null, { live: ['gold_ledger'] });
   const { data: dl } = useFetch(canGold ? '/inventory/dealers' : null, { live: ['gold_ledger'] });
   const { data: sp } = useFetch(canGold ? '/inventory/suppliers' : null, { live: ['gold_ledger'] });
+  // «تسليم واستلام الذهب»: حركات اليوم بالوزن الفعلي
+  const { data: gd } = useFetch(canGold && can('golddesk.view', 'golddesk.out', 'golddesk.in') ? '/gold-desk/summary' : null, { live: ['gd_moves'] });
   const { data: og, reload: reloadOg } = useFetch(canOrg ? '/admin/org-gold' : null, { live: ['gold_ledger', 'orders'] });
   const isAdmin = me?.role_code === 'admin';
   const [bm, setBm] = useState(null); // تعديل مخزون فرع
@@ -34,14 +36,20 @@ export default function Dashboard() {
       </div>
       {(canGold || canOrg) && <h3 className="mb">الذهب (جرام صافي عيار 24)</h3>}
       {canGold && <div className="grid g4 mb">
-        <Stat label="إجمالي الذهب في المصنع" value={fmtW(s.gold_in_factory)} unit="جم" tone="gold" sub="خزنة + طلبات + عمال + مكائن + خامات + بقايا + جاهز + معلق" />
-        <Stat label="لدى العمال" value={fmtW(s.gold_with_people)} unit="جم" to="/gold" />
-        <Stat label="في المكائن" value={fmtW(s.gold_in_machines)} unit="جم" to="/gold" />
+        <Stat label="إجمالي الذهب في المصنع" value={fmtW(s.gold_in_factory)} unit="جم" tone="gold" sub="الخزنة + العمال والمكائن (تسليم واستلام) + خامات + بقايا + جاهز" />
+        <Stat label="لدى العمال" value={fmtW(s.gold_with_people)} unit="جم" to="/gold" sub={gd ? `الوزن الفعلي ${fmtW(gd.workers)} جم · من تسليم واستلام الذهب` : 'من تسليم واستلام الذهب'} />
+        <Stat label="في المكائن" value={fmtW(s.gold_in_machines)} unit="جم" to="/gold" sub={gd ? `الوزن الفعلي ${fmtW(gd.machines)} جم` : ''} />
         <Stat label="في الخامات" value={fmtW(s.gold_in_findings)} unit="جم" to="/admin/findings" sub="سلاسل، أقفال، كور سحب…" />
         <Stat label="في المخزون (الخزنة)" value={fmtW(s.gold_in_vault)} unit="جم" to="/admin/inventory" sub={`تحت التشغيل ${fmtW(s.gold_in_orders)} · بقايا ${fmtW(s.gold_scrap)}`} />
         <Stat label="الذهب لدى جمل الصافي" value={dl ? fmtW(dl.total) : '…'} unit="جم" to="/admin/gold-dealers" sub={dl ? dl.dealers.filter((d) => d.active).map((d) => `${d.name} ${fmtW(d.balance)}`).join(' · ') : ''} />
         <Stat label="الذهب لدى الجملة" value={cg ? fmtW(cg.total) : '…'} unit="جم" tone="gold" to="/admin/customer-gold" sub={cg ? `${cg.count} عميل` : ''} />
         <Stat label="رصيد مقدم للموردين" value={sp ? fmtW(sp.total) : '…'} unit="جم" to="/admin/suppliers" sub={sp ? sp.suppliers.filter((x) => x.active).map((x) => `${x.name} ${fmtW(x.balance)}`).join(' · ') : ''} />
+      </div>}
+      {canGold && gd && <div className="grid g4 mb">
+        <Stat label="تسليم اليوم" value={fmtW(gd.today_out)} unit="جم" to="/gold" sub="للعمال والمكائن" />
+        <Stat label="استلام اليوم" value={fmtW(gd.today_in)} unit="جم" to="/gold" />
+        <Stat label="حركات اليوم" value={gd.today_count} to="/gold" sub="تسليم واستلام" />
+        <Stat label="عجز العمال بالباركود" value="تقرير" to="/admin/gold-loss" />
       </div>}
       {canOrg && <div className="grid g4 mb">
         <Stat label="الذهب الجاهز للتسليم" value={og ? fmtW(og.ready.pure) : '…'} unit="جم" tone="ok" to="/orders?status=ready" sub={og ? `${og.ready.count} طلب جاهز · الوزن الفعلي ${fmtW(og.ready.weight)}` : ''} />

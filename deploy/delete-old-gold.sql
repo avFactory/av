@@ -1,14 +1,19 @@
 -- البدء من الصفر في مخزون الذهب بعد اعتماد «تسليم واستلام الذهب»:
 -- يحذف: النظام القديم للعهد، كل حركات مخزون الذهب (الخزنة وغيرها)، حركات خامات المصنع، وجرد الذهب.
 -- ثم يبدأ ربط تسليم واستلام الذهب بالخزنة.
--- لا يمس: تسليم واستلام الذهب (gd_*)، الطلبات، العملاء وكشوفهم، الموردين وجمل الصافي وكشوفهم، الفواتير والمدفوعات،
--- الألماس، تعريفات الخامات (الأسماء)، أصناف المخزون غير الذهب وحركاتها.
+-- ويصفّر: كشوف جمل الصافي، الرصيد المقدم للموردين، قيود كشوف العملاء (الأرصدة الافتتاحية وسداد الذهب والتسويات وطلبات السداد).
+-- لا يمس: تسليم واستلام الذهب (gd_*)، الطلبات، أسماء العملاء والموردين والجمل، الألماس، تعريفات الخامات،
+-- أصناف المخزون غير الذهب. الفواتير والمدفوعات النقدية في ملف مستقل (delete-invoices.sql) باختيار منفصل.
 \set ON_ERROR_STOP on
 begin;
 lock table gold_ledger in exclusive mode;
 
--- قيود العملاء تبقى (أرصدتهم لا تتغير)، فقط يُفك ارتباطها بحركة الخزنة القديمة
-update customer_entries set ledger_id = null where ledger_id is not null;
+-- كشوف جمل الصافي والموردين والعملاء تبدأ من الصفر
+delete from gold_dealer_entries;
+delete from gold_supplier_entries;
+update customer_submissions set entry_id = null, payment_id = null;
+delete from customer_submissions;
+delete from customer_entries;
 
 alter table settlements disable trigger settlements_guard;
 alter table custodies disable trigger custodies_guard;
@@ -36,5 +41,8 @@ commit;
 select 'العهد القديمة' as "البند", count(*) as "الباقي" from custodies
 union all select 'حركات مخزون الذهب', count(*) from gold_ledger
 union all select 'حركات الخامات', count(*) from finding_moves
+union all select 'قيود جمل الصافي', count(*) from gold_dealer_entries
+union all select 'قيود الموردين', count(*) from gold_supplier_entries
+union all select 'قيود كشوف العملاء', count(*) from customer_entries
 union all select 'تعريفات الخامات (باقية)', count(*) from findings
 union all select 'حركات تسليم واستلام الذهب (باقية)', count(*) from gd_moves;
